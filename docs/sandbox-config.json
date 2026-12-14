@@ -1,0 +1,51 @@
+{
+  "slug": "paper-trail",
+  "domain": "paper_trail",
+  "target_type": "integration",
+  "card_title": "Paper Trail",
+  "card_description": "Digital purchase file cabinet for household receipts, manuals, warranties, and after-service lookup.",
+  "version": "1.0.0",
+  "github_owner": "neural-tinker",
+  "repo_name": "paper-trail",
+  "repo_url": "https://github.com/neural-tinker/paper-trail",
+  "pages_url": "https://neural-tinker.github.io/paper-trail/",
+  "custom_sandbox": true,
+  "use_generic_entities": false,
+  "bundles": [
+    {
+      "tag": "paper-trail",
+      "title": "Paper Trail",
+      "candidates": [
+        "./frontend/paper-trail.js",
+        "./paper_trail_static/paper-trail.js",
+        "../custom_components/paper_trail/frontend/paper-trail.js"
+      ]
+    }
+  ],
+  "extra_entities": {},
+  "services": {},
+  "ws_commands": [
+    "paper_trail/get_state",
+    "paper_trail/subscribe",
+    "paper_trail/mutate",
+    "paper_trail/household_users"
+  ],
+  "initial_integration_state": {
+    "revision": 1,
+    "currency": "USD",
+    "options": {
+      "expiring_soon_days": 60,
+      "max_upload_mb": 25,
+      "resize_images": true,
+      "max_image_dimension": 2000,
+      "signed_url_ttl_seconds": 300
+    },
+    "global_settings": {
+      "admin_control_only": false
+    },
+    "card_settings": {},
+    "brands": [],
+    "retailers": [],
+    "purchases": []
+  }
+}

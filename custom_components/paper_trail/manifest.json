@@ -1,0 +1,22 @@
+{
+  "domain": "paper_trail",
+  "name": "Paper Trail",
+  "categories": [
+    "helpers"
+  ],
+  "codeowners": [
+    "@neural-tinker"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "lovelace"
+  ],
+  "documentation": "https://github.com/neural-tinker/paper-trail",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/neural-tinker/paper-trail/issues",
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

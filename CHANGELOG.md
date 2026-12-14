@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to **Paper Trail** (`paper-trail` / `custom_components/paper_trail/`) are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-14
+
+### Added
+- **Zero-Helper Digital Purchase File Cabinet (`custom:paper-trail` & `custom:paper-trail-card`)**: Organize major household purchases by Home Assistant Area, Category, or Status with instant search, structured warranty/after-service lookup, and one-tap serial number copy.
+- **Protected Document Storage & Per-Caller Signed URLs**: Store receipt photos, warranty certificates, serial plates, and PDF manuals (`JPEG`, `PNG`, `WebP`, `PDF`) inside `<config>/.storage/paper_trail_media/` (included in Home Assistant Backups) with optional server-side Pillow image downscaling and authenticated `async_sign_path` inline previews.
+- **Native Deadline Calendar (`calendar.paper_trail`)**: Surfaces return-window and warranty expiration dates on active purchases as all-day `CalendarEvent` entries for native Home Assistant offset reminder automations.
+- **Real-Time Household Sync & Admin Control Lock**: Non-admin WebSocket sync (`paper_trail/subscribe`) with optional HA-Admin-only write protection, 1-click UI ConfigFlow & OptionsFlow, automatic Lovelace resource registration, Companion App Haptics, and clean uninstall (`async_remove_entry`).
+- **Offline Interactive GitHub Pages Demo**: Tailored browser sandbox (`docs/`) simulating household purchases, inline document previews, `calendar.paper_trail` deadlines, and Admin vs. Non-Admin roles.

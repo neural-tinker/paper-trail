@@ -1,0 +1,640 @@
+<!doctype html>
+<!-- forge-custom-sandbox -->
+<html lang="en" data-ha-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Paper Trail — Interactive Home Assistant Demo</title>
+  <meta name="description" content="Offline interactive Home Assistant demo for Paper Trail Purchase File Cabinet (v1.0.0) with simulated household storage, document previews, calendar.paper_trail deadlines, and Admin/Member ACLs." />
+  <style>
+    :root,
+    html[data-ha-theme="light"] {
+      color-scheme: light;
+      --primary-color: #03a9f4;
+      --dark-primary-color: #0288d1;
+      --light-primary-color: #b3e5fc;
+      --accent-color: #ff9800;
+      --text-primary-color: #ffffff;
+      --primary-background-color: #fafafa;
+      --secondary-background-color: #f0f2f5;
+      --card-background-color: #ffffff;
+      --ha-card-background: #ffffff;
+      --ha-card-border-radius: 12px;
+      --ha-card-border-width: 1px;
+      --ha-card-border-color: rgba(0, 0, 0, 0.1);
+      --primary-text-color: #212121;
+      --secondary-text-color: #616161;
+      --disabled-text-color: #9e9e9e;
+      --divider-color: rgba(0, 0, 0, 0.12);
+      --input-idle-line-color: rgba(0, 0, 0, 0.24);
+      --state-icon-color: #44739e;
+      --state-icon-active-color: #fdd835;
+      --success-color: #43a047;
+      --warning-color: #fb8c00;
+      --error-color: #e53935;
+      --info-color: #039be5;
+      --header-height: 56px;
+      --ha-font-family-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --sbx-shell-bg: #eef2f6;
+      --sbx-chrome-bg: #ffffff;
+      --sbx-chrome-border: rgba(15, 23, 42, 0.11);
+      --sbx-code-bg: #f8fafc;
+    }
+
+    html[data-ha-theme="dark"] {
+      color-scheme: dark;
+      --primary-color: #03a9f4;
+      --dark-primary-color: #0288d1;
+      --light-primary-color: #4fc3f7;
+      --accent-color: #ff9800;
+      --text-primary-color: #ffffff;
+      --primary-background-color: #111111;
+      --secondary-background-color: #1c1c1c;
+      --card-background-color: #1c1c1c;
+      --ha-card-background: #1c1c1c;
+      --ha-card-border-radius: 12px;
+      --ha-card-border-width: 1px;
+      --ha-card-border-color: rgba(255, 255, 255, 0.1);
+      --primary-text-color: #e1e1e1;
+      --secondary-text-color: #9b9b9b;
+      --disabled-text-color: #6f6f6f;
+      --divider-color: rgba(255, 255, 255, 0.12);
+      --input-idle-line-color: rgba(255, 255, 255, 0.22);
+      --state-icon-color: #96a8b6;
+      --state-icon-active-color: #fdd835;
+      --success-color: #66bb6a;
+      --warning-color: #ffa726;
+      --error-color: #ef5350;
+      --info-color: #29b6f6;
+      --sbx-shell-bg: #0b1120;
+      --sbx-chrome-bg: #131b2e;
+      --sbx-chrome-border: rgba(148, 163, 184, 0.16);
+      --sbx-code-bg: #0f172a;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: var(--ha-font-family-body);
+      background: var(--sbx-shell-bg);
+      color: var(--primary-text-color);
+    }
+
+    button, input, select { font-family: inherit; }
+
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
+    }
+
+    .sbx-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      min-height: var(--header-height);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      padding: 8px 16px;
+      background: var(--sbx-chrome-bg);
+      border-bottom: 1px solid var(--sbx-chrome-border);
+    }
+
+    .sbx-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .sbx-brand-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: color-mix(in srgb, var(--primary-color) 16%, transparent);
+      color: var(--primary-color);
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .sbx-brand-icon svg { width: 20px; height: 20px; fill: currentColor; }
+
+    .sbx-title-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .sbx-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0;
+      white-space: nowrap;
+    }
+
+    .sbx-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--primary-color) 16%, transparent);
+      color: var(--primary-color);
+      border: 1px solid color-mix(in srgb, var(--primary-color) 32%, transparent);
+      white-space: nowrap;
+    }
+
+    .sbx-pill[data-kind="integration"] {
+      background: color-mix(in srgb, var(--success-color) 16%, transparent);
+      color: var(--success-color);
+      border-color: color-mix(in srgb, var(--success-color) 35%, transparent);
+    }
+
+    .sbx-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sbx-ctrl-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--secondary-text-color);
+    }
+
+    .sbx-select, .sbx-btn {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--sbx-chrome-border);
+      background: var(--ha-card-background);
+      color: var(--primary-text-color);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sbx-btn:hover, .sbx-select:hover { border-color: var(--primary-color); }
+
+    .sbx-btn[data-variant="primary"] {
+      background: var(--primary-color);
+      color: var(--text-primary-color);
+      border-color: var(--primary-color);
+    }
+
+    .sbx-btn[data-variant="danger"] {
+      color: var(--error-color);
+      border-color: color-mix(in srgb, var(--error-color) 38%, transparent);
+    }
+
+    .sbx-workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      min-height: calc(100vh - var(--header-height));
+    }
+
+    .sbx-workspace[data-sidebar="closed"] { grid-template-columns: minmax(0, 1fr); }
+    .sbx-workspace[data-sidebar="closed"] .sbx-sidebar { display: none; }
+
+    .sbx-stage-pane {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 16px;
+      min-width: 0;
+      overflow-x: hidden;
+    }
+
+    .sbx-stage-pane[data-layout="panel"] {
+      padding: 0;
+      align-items: stretch;
+    }
+
+    .sbx-error-banner {
+      display: none;
+      width: min(100%, 720px);
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--error-color) 16%, var(--ha-card-background));
+      border: 1px solid var(--error-color);
+      color: var(--primary-text-color);
+      font-size: 13px;
+    }
+
+    .sbx-error-banner[data-visible="true"] { display: block; }
+
+    .sbx-grid-bar {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: var(--sbx-chrome-bg);
+      border: 1px solid var(--sbx-chrome-border);
+      font-size: 12.5px;
+      color: var(--secondary-text-color);
+      width: min(100%, 660px);
+    }
+
+    .sbx-stage-pane[data-layout="sections"] .sbx-grid-bar { display: flex; }
+
+    .sbx-stage-mount {
+      width: min(100%, 720px);
+      max-width: 100%;
+    }
+
+    .sbx-stage-pane[data-layout="sections"] .sbx-stage-mount {
+      width: var(--sbx-sections-width, 620px);
+      max-width: 100%;
+    }
+
+    .sbx-stage-pane[data-layout="panel"] .sbx-stage-mount {
+      width: 100%;
+      min-height: calc(100vh - var(--header-height));
+    }
+
+    .sbx-stage-pane[data-layout="split-editor"] .sbx-stage-mount {
+      width: min(100%, 1120px);
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.75fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    .sbx-editor-card {
+      background: var(--ha-card-background);
+      border: 1px solid var(--ha-card-border-color);
+      border-radius: var(--ha-card-border-radius);
+      padding: 14px;
+    }
+
+    .sbx-editor-card h2 {
+      margin: 0 0 12px;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--secondary-text-color);
+    }
+
+    .sbx-sidebar {
+      background: var(--sbx-chrome-bg);
+      border-inline-start: 1px solid var(--sbx-chrome-border);
+      display: flex;
+      flex-direction: column;
+      min-height: calc(100vh - var(--header-height));
+      max-height: calc(100vh - var(--header-height));
+      position: sticky;
+      top: var(--header-height);
+    }
+
+    .sbx-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border-bottom: 1px solid var(--sbx-chrome-border);
+    }
+
+    .sbx-tab {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--secondary-text-color);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 11px 10px;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+
+    .sbx-tab[aria-selected="true"] {
+      color: var(--primary-color);
+      border-bottom-color: var(--primary-color);
+    }
+
+    .sbx-tab-panel {
+      display: none;
+      padding: 14px;
+      overflow-y: auto;
+      flex: 1;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .sbx-tab-panel[data-active="true"] { display: flex; }
+
+    .sbx-box {
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--ha-card-background);
+      border: 1px solid var(--sbx-chrome-border);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .sbx-box-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--secondary-text-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .sbx-stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .sbx-stat {
+      padding: 8px;
+      border-radius: 8px;
+      background: var(--sbx-code-bg);
+      border: 1px solid var(--sbx-chrome-border);
+      text-align: center;
+    }
+
+    .sbx-stat-val {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--primary-text-color);
+    }
+
+    .sbx-stat-lbl {
+      font-size: 11px;
+      color: var(--secondary-text-color);
+    }
+
+    .sbx-field-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--secondary-text-color);
+    }
+
+    .sbx-btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .sbx-deadline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sbx-deadline-item {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--sbx-code-bg);
+      border: 1px solid var(--sbx-chrome-border);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 12px;
+    }
+
+    .sbx-deadline-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 600;
+      color: var(--primary-text-color);
+    }
+
+    .sbx-deadline-meta {
+      font-size: 11px;
+      color: var(--secondary-text-color);
+    }
+
+    .sbx-tone-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .sbx-tone-pill[data-tone="return_window"] {
+      background: color-mix(in srgb, var(--error-color) 18%, transparent);
+      color: var(--error-color);
+    }
+
+    .sbx-tone-pill[data-tone="manufacturer_warranty"],
+    .sbx-tone-pill[data-tone="extended_warranty"] {
+      background: color-mix(in srgb, var(--warning-color) 18%, transparent);
+      color: var(--warning-color);
+    }
+
+    .sbx-tone-pill[data-tone="other"] {
+      background: color-mix(in srgb, var(--info-color) 18%, transparent);
+      color: var(--info-color);
+    }
+
+    .sbx-log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+    }
+
+    .sbx-log-item {
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--sbx-code-bg);
+      border: 1px solid var(--sbx-chrome-border);
+      word-break: break-word;
+    }
+
+    .sbx-note {
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--secondary-text-color);
+      margin: 0;
+    }
+
+    @media (max-width: 960px) {
+      .sbx-workspace { grid-template-columns: minmax(0, 1fr); }
+      .sbx-sidebar {
+        position: static;
+        max-height: none;
+        border-inline-start: none;
+        border-top: 1px solid var(--sbx-chrome-border);
+      }
+      .sbx-stage-pane[data-layout="split-editor"] .sbx-stage-mount {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="sbx-topbar">
+    <div class="sbx-brand">
+      <span class="sbx-brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M5,3H19A2,2 0 0,1 21,5V19A2,2 0 0,1 19,21H5A2,2 0 0,1 3,19V5A2,2 0 0,1 5,3M5,5V11H19V5H5M5,13V19H19V13H5M9,7H15V9H9V7M9,15H15V17H9V15Z"/></svg>
+      </span>
+      <div class="sbx-title-wrap">
+        <h1 class="sbx-title">Paper Trail</h1>
+        <span class="sbx-pill">v1.0.0</span>
+        <span class="sbx-pill" data-kind="integration">Offline Interactive Demo</span>
+      </div>
+    </div>
+
+    <div class="sbx-toolbar">
+      <label class="sbx-ctrl-inline">
+        <span>User</span>
+        <select class="sbx-select" id="sbx-user-switcher" data-sandbox-control="user-role" aria-label="Simulated Home Assistant User">
+          <option value="admin">Alex (Admin)</option>
+          <option value="member">Sam (Non-Admin)</option>
+        </select>
+      </label>
+
+      <label class="sbx-ctrl-inline">
+        <span>Layout</span>
+        <select class="sbx-select" id="sbx-layout-select" data-sandbox-control="layout" aria-label="Dashboard Layout Mode">
+          <option value="card">Dashboard Card</option>
+          <option value="sections">Sections 12-Col Grid</option>
+          <option value="panel">Full-Screen Panel</option>
+          <option value="split-editor">Card + Visual Editor</option>
+        </select>
+      </label>
+
+      <button type="button" class="sbx-btn" id="sbx-theme-btn" data-sandbox-control="theme" aria-label="Toggle Light or Dark Home Assistant Theme">
+        Theme: Dark
+      </button>
+
+      <button type="button" class="sbx-btn" id="sbx-sidebar-btn" data-sandbox-control="toggle-sidebar" aria-label="Toggle Demo Inspector">
+        Inspector
+      </button>
+
+      <button type="button" class="sbx-btn" id="sbx-reset-btn" data-variant="danger" data-sandbox-control="reset" aria-label="Reset Demo State">
+        Reset
+      </button>
+
+      <a class="sbx-btn" href="https://github.com/neural-tinker/paper-trail" target="_blank" rel="noopener noreferrer">
+        GitHub
+      </a>
+    </div>
+  </header>
+
+  <main class="sbx-workspace" id="sbx-workspace" data-sidebar="open">
+    <section class="sbx-stage-pane" id="sbx-stage-pane" data-layout="card">
+      <div class="sbx-error-banner" id="sbx-error-banner" role="alert"></div>
+
+      <div class="sbx-grid-bar">
+        <span id="sbx-grid-label">Sections Grid: 12 / 12 columns (620px)</span>
+        <input type="range" id="sbx-grid-cols" min="3" max="12" step="3" value="12" aria-label="Simulated Sections Grid Columns" />
+      </div>
+
+      <div class="sbx-stage-mount" id="sbx-stage-mount" data-sandbox-role="stage-mount"></div>
+    </section>
+
+    <aside class="sbx-sidebar" aria-label="Paper Trail Integration Simulator">
+      <div class="sbx-tabs" role="tablist">
+        <button type="button" class="sbx-tab" role="tab" data-tab="cabinet" aria-selected="true">
+          Cabinet &amp; Calendar
+        </button>
+        <button type="button" class="sbx-tab" role="tab" data-tab="logs" aria-selected="false">
+          API &amp; Haptics Log
+        </button>
+      </div>
+
+      <div class="sbx-tab-panel" data-panel="cabinet" data-active="true">
+        <div class="sbx-box">
+          <div class="sbx-box-title">
+            <span>Simulated `.storage/paper_trail`</span>
+          </div>
+          <div class="sbx-stat-grid">
+            <div class="sbx-stat">
+              <div class="sbx-stat-val" id="sbx-stat-active">0</div>
+              <div class="sbx-stat-lbl">Active</div>
+            </div>
+            <div class="sbx-stat">
+              <div class="sbx-stat-val" id="sbx-stat-archived">0</div>
+              <div class="sbx-stat-lbl">Archived</div>
+            </div>
+            <div class="sbx-stat">
+              <div class="sbx-stat-val" id="sbx-stat-docs">0</div>
+              <div class="sbx-stat-lbl">Documents</div>
+            </div>
+          </div>
+          <div class="sbx-field-row">
+            <label for="sbx-currency-select">HA Currency</label>
+            <select class="sbx-select" id="sbx-currency-select" aria-label="Simulated Home Assistant Currency">
+              <option value="USD" selected>USD ($)</option>
+              <option value="EUR">EUR (€)</option>
+              <option value="GBP">GBP (£)</option>
+              <option value="CAD">CAD ($)</option>
+              <option value="AUD">AUD ($)</option>
+            </select>
+          </div>
+          <div class="sbx-btn-row">
+            <button type="button" class="sbx-btn" data-variant="primary" id="sbx-seed-expiring-btn">
+              + Add Expiring Return
+            </button>
+            <button type="button" class="sbx-btn" id="sbx-reset-inline-btn">
+              Reset Cabinet
+            </button>
+          </div>
+        </div>
+
+        <div class="sbx-box">
+          <div class="sbx-box-title">
+            <span>`calendar.paper_trail` Deadlines</span>
+          </div>
+          <p class="sbx-note">
+            Active purchase attachments with expiration dates automatically appear on <code>calendar.paper_trail</code> for offset automations.
+          </p>
+          <div class="sbx-deadline-list" id="sbx-deadline-list"></div>
+        </div>
+
+        <div class="sbx-box">
+          <div class="sbx-box-title">
+            <span>Try In This Demo</span>
+          </div>
+          <p class="sbx-note">
+            Click any purchase folder to copy serial numbers, inspect inline receipt/warranty previews, or upload a local image/PDF in memory. Switch <strong>User</strong> to <em>Sam (Non-Admin)</em> and toggle <strong>Admin Control Lock</strong> in the Settings Gear to test read-only household permissions.
+          </p>
+        </div>
+      </div>
+
+      <div class="sbx-tab-panel" data-panel="logs" data-active="false">
+        <div class="sbx-field-row">
+          <span>WebSocket, Upload &amp; Companion Haptics</span>
+          <button type="button" class="sbx-btn" id="sbx-clear-log-btn">Clear</button>
+        </div>
+        <div class="sbx-log-list" id="sbx-log-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="./sandbox-harness.js"></script>
+</body>
+</html>

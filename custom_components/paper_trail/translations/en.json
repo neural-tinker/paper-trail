@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Paper Trail",
+        "description": "Enable your household digital purchase file cabinet, protected receipt and warranty document storage, native deadline calendar entity, and automatic registration of the Paper Trail Lovelace card."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Paper Trail is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Paper Trail Options",
+        "description": "Configure the default deadline attention window, attachment upload limits, automatic image compression, and signed media URL expiration.",
+        "data": {
+          "expiring_soon_days": "Expiring soon lookahead (days)",
+          "max_upload_mb": "Maximum upload file size (MB)",
+          "resize_images": "Automatically downscale and compress uploaded images",
+          "max_image_dimension": "Maximum image width or height (pixels)",
+          "signed_url_ttl_seconds": "Signed document URL validity (seconds)"
+        }
+      }
+    },
+    "error": {
+      "invalid_expiring_soon_days": "Must be an integer between 7 and 365 days.",
+      "invalid_max_upload_mb": "Must be an integer between 1 and 100 MB.",
+      "invalid_max_image_dimension": "Must be an integer between 800 and 4000 pixels.",
+      "invalid_signed_url_ttl_seconds": "Must be an integer between 60 and 3600 seconds."
+    }
+  },
+  "entity": {
+    "calendar": {
+      "paper_trail": {
+        "name": "Paper Trail"
+      }
+    }
+  }
+}
