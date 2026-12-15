@@ -198,6 +198,20 @@ def _sanitize_stored_attachment(raw_att: dict[str, Any]) -> dict[str, Any] | Non
     }
 
 
+def _normalize_optional_iso_date(raw_val: Any, field_name: str) -> str | None:
+    """Validate an optional strict `YYYY-MM-DD` date field (or None when empty)."""
+    if raw_val is None:
+        return None
+    if not isinstance(raw_val, str):
+        raise ValueError(
+            f"Invalid {field_name}: expected ISO YYYY-MM-DD string or null"
+        )
+    cleaned = raw_val.strip()
+    if not cleaned:
+        return None
+    return validate_iso_date(cleaned, field_name)
+
+
 def _sanitize_stored_purchase(
     raw_id: str, raw_rec: dict[str, Any]
 ) -> dict[str, Any] | None:
@@ -211,6 +225,9 @@ def _sanitize_stored_purchase(
         if category not in CATEGORIES:
             return None
         purchase_date = validate_iso_date(raw_rec.get("purchase_date"), "purchase_date")
+        warranty_expiration_date = _normalize_optional_iso_date(
+            raw_rec.get("warranty_expiration_date"), "warranty_expiration_date"
+        )
         status = str(raw_rec.get("status") or STATUS_ACTIVE).strip()
         if status not in STATUSES:
             status = STATUS_ACTIVE
@@ -225,7 +242,6 @@ def _sanitize_stored_purchase(
         area_id = _normalize_optional_text(
             raw_rec.get("area_id"), "area_id", max_len=128
         )
-        brand = _normalize_optional_text(raw_rec.get("brand"), "brand", max_len=120)
         retailer = _normalize_optional_text(
             raw_rec.get("retailer"), "retailer", max_len=120
         )
@@ -260,11 +276,11 @@ def _sanitize_stored_purchase(
         "name": name,
         "category": category,
         "area_id": area_id,
-        "brand": brand,
         "retailer": retailer,
         "model_number": model_number,
         "serial_number": serial_number,
         "purchase_date": purchase_date,
+        "warranty_expiration_date": warranty_expiration_date,
         "price": price,
         "warranty_provider": warranty_provider,
         "support_phone": support_phone,
@@ -465,24 +481,16 @@ class PaperTrailStore:
         ):
             raise Unauthorized
 
-    def extract_catalogs(self) -> tuple[list[str], list[str]]:
-        """Extract case-insensitively deduplicated `(brands, retailers)` lists."""
-        brands_map: dict[str, str] = {}
+    def extract_retailers(self) -> list[str]:
+        """Extract case-insensitively deduplicated `retailers` list."""
         retailers_map: dict[str, str] = {}
         for rec in self._data.get("purchases", {}).values():
-            brand = rec.get("brand")
-            if isinstance(brand, str) and brand.strip():
-                key = brand.strip().casefold()
-                if key not in brands_map:
-                    brands_map[key] = brand.strip()
             retailer = rec.get("retailer")
             if isinstance(retailer, str) and retailer.strip():
                 key = retailer.strip().casefold()
                 if key not in retailers_map:
                     retailers_map[key] = retailer.strip()
-        brands = sorted(brands_map.values(), key=str.casefold)
-        retailers = sorted(retailers_map.values(), key=str.casefold)
-        return brands, retailers
+        return sorted(retailers_map.values(), key=str.casefold)
 
     def list_purchases(self, status_filter: str | None = None) -> list[dict[str, Any]]:
         """Return deep-copied purchases sorted newest purchase_date first."""
@@ -537,15 +545,13 @@ class PaperTrailStore:
 
     def get_snapshot(self, status_filter: str | None = None) -> dict[str, Any]:
         """Return full unsigned state snapshot for WebSocket responses."""
-        brands, retailers = self.extract_catalogs()
         return {
             "revision": self._data["revision"],
             "currency": self.hass.config.currency or "USD",
             "options": self.get_options(),
             "global_settings": copy.deepcopy(self._data["global_settings"]),
             "card_settings": copy.deepcopy(self._data.get("card_settings", {})),
-            "brands": brands,
-            "retailers": retailers,
+            "retailers": self.extract_retailers(),
             "purchases": self.list_purchases(status_filter=status_filter),
         }
 
@@ -597,6 +603,9 @@ class PaperTrailStore:
             purchase_date = validate_iso_date(
                 payload.get("purchase_date"), "purchase_date"
             )
+            warranty_expiration_date = _normalize_optional_iso_date(
+                payload.get("warranty_expiration_date"), "warranty_expiration_date"
+            )
 
             raw_status = payload.get(
                 "status",
@@ -618,7 +627,6 @@ class PaperTrailStore:
             area_id = _normalize_optional_text(
                 payload.get("area_id"), "area_id", max_len=128
             )
-            brand = _normalize_optional_text(payload.get("brand"), "brand", max_len=120)
             retailer = _normalize_optional_text(
                 payload.get("retailer"), "retailer", max_len=120
             )
@@ -643,11 +651,11 @@ class PaperTrailStore:
                 "name": name,
                 "category": category,
                 "area_id": area_id,
-                "brand": brand,
                 "retailer": retailer,
                 "model_number": model_number,
                 "serial_number": serial_number,
                 "purchase_date": purchase_date,
+                "warranty_expiration_date": warranty_expiration_date,
                 "price": price,
                 "warranty_provider": warranty_provider,
                 "support_phone": support_phone,

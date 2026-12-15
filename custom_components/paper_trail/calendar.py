@@ -18,14 +18,50 @@ from .const import (
     EVENT_PAPER_TRAIL_UPDATED,
     INTEGRATION_TITLE,
     STATUS_ACTIVE,
+    WARRANTY_PROVIDER_LABELS,
 )
 from .store import PaperTrailStore
+
+_WARRANTY_SUMMARY_BY_PROVIDER: dict[str, str] = {
+    "manufacturer": "Manufacturer Warranty",
+    "extended_plan": "Extended Warranty",
+    "retailer": "Retailer Warranty",
+    "credit_card": "Credit Card Warranty",
+}
+
+
+def _append_purchase_context_lines(lines: list[str], purchase: dict[str, Any]) -> None:
+    """Append shared purchase metadata lines to a calendar event description."""
+    if purchase.get("model_number"):
+        lines.append(f"Model #: {purchase['model_number']}")
+    if purchase.get("serial_number"):
+        lines.append(f"Serial #: {purchase['serial_number']}")
+    if purchase.get("retailer"):
+        lines.append(f"Retailer: {purchase['retailer']}")
+    if purchase.get("purchase_date"):
+        lines.append(f"Purchase Date: {purchase['purchase_date']}")
+    wp = str(purchase.get("warranty_provider") or "").strip()
+    if wp and wp in WARRANTY_PROVIDER_LABELS:
+        lines.append(f"Warranty Provider: {WARRANTY_PROVIDER_LABELS[wp]}")
+    if purchase.get("support_phone"):
+        lines.append(f"Support Phone: {purchase['support_phone']}")
+    if purchase.get("support_url"):
+        lines.append(f"Support URL: {purchase['support_url']}")
+
+
+def _build_purchase_warranty_description(purchase: dict[str, Any]) -> str:
+    """Build structured multi-line description for a purchase warranty expiration event."""
+    lines: list[str] = []
+    _append_purchase_context_lines(lines, purchase)
+    if purchase.get("notes"):
+        lines.append(f"Notes: {purchase['notes']}")
+    return "\n".join(lines)
 
 
 def _build_event_description(
     purchase: dict[str, Any], attachment: dict[str, Any]
 ) -> str:
-    """Build structured multi-line description for a deadline calendar event."""
+    """Build structured multi-line description for an attachment deadline calendar event."""
     lines: list[str] = []
     doc_type_key = str(attachment.get("doc_type") or "other")
     doc_label = DOC_TYPE_LABELS.get(doc_type_key, "Document")
@@ -35,19 +71,7 @@ def _build_event_description(
     else:
         lines.append(f"Attachment: {doc_label}")
 
-    if purchase.get("brand"):
-        lines.append(f"Brand: {purchase['brand']}")
-    if purchase.get("model_number"):
-        lines.append(f"Model #: {purchase['model_number']}")
-    if purchase.get("serial_number"):
-        lines.append(f"Serial #: {purchase['serial_number']}")
-    if purchase.get("retailer"):
-        lines.append(f"Retailer: {purchase['retailer']}")
-    if purchase.get("support_phone"):
-        lines.append(f"Support Phone: {purchase['support_phone']}")
-    if purchase.get("support_url"):
-        lines.append(f"Support URL: {purchase['support_url']}")
-
+    _append_purchase_context_lines(lines, purchase)
     return "\n".join(lines)
 
 
@@ -59,6 +83,28 @@ def build_active_calendar_events(store: PaperTrailStore) -> list[CalendarEvent]:
             continue
         purchase_name = str(purchase.get("name") or "Purchase").strip()
         pid = str(purchase.get("id") or "")
+
+        raw_w_exp = purchase.get("warranty_expiration_date")
+        if isinstance(raw_w_exp, str) and raw_w_exp.strip():
+            try:
+                w_exp_date = dt.date.fromisoformat(raw_w_exp.strip())
+            except ValueError:
+                w_exp_date = None
+            if w_exp_date is not None:
+                wp_key = str(purchase.get("warranty_provider") or "").strip()
+                w_label = _WARRANTY_SUMMARY_BY_PROVIDER.get(
+                    wp_key, "Warranty Expiration"
+                )
+                events.append(
+                    CalendarEvent(
+                        start=w_exp_date,
+                        end=w_exp_date + dt.timedelta(days=1),
+                        summary=f"{w_label}: {purchase_name}",
+                        description=_build_purchase_warranty_description(purchase),
+                        uid=f"{pid}:warranty",
+                    )
+                )
+
         for attachment in purchase.get("attachments") or []:
             if not isinstance(attachment, dict):
                 continue

@@ -228,11 +228,11 @@ function buildSeedPurchases() {
       name: "Bosch 800 Series Dishwasher",
       category: "appliances",
       area_id: "kitchen",
-      brand: "Bosch",
       retailer: "Costco",
       model_number: "SHX78CM5N",
       serial_number: "FD0409004182",
       purchase_date: daysFromTodayIso(-19),
+      warranty_expiration_date: boschWarrantyExp,
       price: 1249.99,
       warranty_provider: "manufacturer",
       support_phone: "1-800-944-2904",
@@ -267,11 +267,11 @@ function buildSeedPurchases() {
       name: "LG OLED C4 65-Inch TV",
       category: "electronics",
       area_id: "living_room",
-      brand: "LG",
       retailer: "Best Buy",
       model_number: "OLED65C4PUA",
       serial_number: "406MXQA7R912",
       purchase_date: daysFromTodayIso(-110),
+      warranty_expiration_date: oledWarrantyExp,
       price: 1699.99,
       warranty_provider: "extended_plan",
       support_phone: "1-800-243-0000",
@@ -296,11 +296,11 @@ function buildSeedPurchases() {
       name: "Carrier Infinity Heat Pump",
       category: "home_hvac",
       area_id: "garage",
-      brand: "Carrier",
       retailer: "Summit Climate Co",
       model_number: "25VNA836A003",
       serial_number: "1825E09412",
       purchase_date: daysFromTodayIso(-240),
+      warranty_expiration_date: hvacWarrantyExp,
       price: 7850.0,
       warranty_provider: "manufacturer",
       support_phone: "1-800-227-7437",
@@ -325,11 +325,11 @@ function buildSeedPurchases() {
       name: "DeWalt 20V MAX Brushless Drill Kit",
       category: "tools",
       area_id: "garage",
-      brand: "DeWalt",
       retailer: "Home Depot",
       model_number: "DCD794D1",
       serial_number: "DW-9941028",
       purchase_date: daysFromTodayIso(-75),
+      warranty_expiration_date: null,
       price: 179.0,
       warranty_provider: "manufacturer",
       support_phone: "1-800-433-9258",
@@ -354,11 +354,11 @@ function buildSeedPurchases() {
       name: "Breville Barista Express",
       category: "appliances",
       area_id: "kitchen",
-      brand: "Breville",
       retailer: "Williams Sonoma",
       model_number: "BES870XL",
       serial_number: "BRV-2021-8841",
       purchase_date: "2021-08-14",
+      warranty_expiration_date: null,
       price: 699.95,
       warranty_provider: "manufacturer",
       support_phone: "1-866-273-8455",
@@ -406,17 +406,12 @@ class MockPaperTrailBackend {
     }
   }
 
-  _extractCatalogs() {
-    const brandMap = new Map();
+  _extractRetailers() {
     const retailerMap = new Map();
     for (const p of this.purchases) {
-      if (p.brand && !brandMap.has(p.brand.toLowerCase())) brandMap.set(p.brand.toLowerCase(), p.brand);
       if (p.retailer && !retailerMap.has(p.retailer.toLowerCase())) retailerMap.set(p.retailer.toLowerCase(), p.retailer);
     }
-    return {
-      brands: Array.from(brandMap.values()).sort((a, b) => a.localeCompare(b)),
-      retailers: Array.from(retailerMap.values()).sort((a, b) => a.localeCompare(b)),
-    };
+    return Array.from(retailerMap.values()).sort((a, b) => a.localeCompare(b));
   }
 
   _signPurchase(purchase) {
@@ -432,7 +427,7 @@ class MockPaperTrailBackend {
   }
 
   getSnapshot(statusFilter = null) {
-    const { brands, retailers } = this._extractCatalogs();
+    const retailers = this._extractRetailers();
     const filtered = statusFilter
       ? this.purchases.filter((p) => p.status === statusFilter)
       : this.purchases;
@@ -442,7 +437,6 @@ class MockPaperTrailBackend {
       options: deepClone(this.options),
       global_settings: deepClone(this.global_settings),
       card_settings: deepClone(this.card_settings),
-      brands,
       retailers,
       purchases: filtered.map((p) => this._signPurchase(p)),
     };
@@ -488,11 +482,11 @@ class MockPaperTrailBackend {
         name,
         category: raw.category || "other",
         area_id: raw.area_id || null,
-        brand: raw.brand ? String(raw.brand).trim() : null,
         retailer: raw.retailer ? String(raw.retailer).trim() : null,
         model_number: raw.model_number ? String(raw.model_number).trim() : null,
         serial_number: raw.serial_number ? String(raw.serial_number).trim() : null,
         purchase_date: raw.purchase_date || daysFromTodayIso(0),
+        warranty_expiration_date: raw.warranty_expiration_date ? String(raw.warranty_expiration_date).trim() : null,
         price: raw.price !== null && raw.price !== undefined && raw.price !== "" ? Number(raw.price) : null,
         warranty_provider: raw.warranty_provider || null,
         support_phone: raw.support_phone ? String(raw.support_phone).trim() : null,
@@ -653,11 +647,11 @@ class MockPaperTrailBackend {
       name: "Sony WH-1000XM5 Headphones",
       category: "electronics",
       area_id: "home_office",
-      brand: "Sony",
       retailer: "Amazon",
       model_number: "WH1000XM5/B",
       serial_number: "SNY-8829104",
       purchase_date: daysFromTodayIso(-6),
+      warranty_expiration_date: daysFromTodayIso(359),
       price: 348.0,
       warranty_provider: "retailer",
       support_phone: "1-800-222-7669",
@@ -793,6 +787,14 @@ async function bootstrap() {
 
     const events = [];
     for (const p of active) {
+      if (p.warranty_expiration_date) {
+        events.push({
+          date: p.warranty_expiration_date,
+          dateType: p.warranty_provider === "extended_plan" ? "extended_warranty" : "manufacturer_warranty",
+          purchaseName: p.name,
+          filename: "Purchase Warranty",
+        });
+      }
       for (const att of p.attachments || []) {
         if (att.expiration_date && att.date_type) {
           events.push({

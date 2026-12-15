@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "paper_trail"
-VERSION: Final = "1.0.0"
+VERSION: Final = "1.0.1"
 CARD_SLUG: Final = "paper-trail"
 CARD_ALIAS_SLUG: Final = "paper-trail-card"
 INTEGRATION_TITLE: Final = "Paper Trail"

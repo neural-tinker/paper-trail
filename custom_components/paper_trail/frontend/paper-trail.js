@@ -1,6 +1,6 @@
 /*!
  * Paper Trail (paper-trail)
- * @version 1.0.0
+ * @version 1.0.1
  * @author neural-tinker
  * @license MIT
  * Copyright (c) 2026 neural-tinker
@@ -12,13 +12,15 @@ const EDITOR_TAG = `${CARD_TAG}-editor`;
 const ALIAS_CARD_TAG = "paper-trail-card";
 const ALIAS_EDITOR_TAG = `${ALIAS_CARD_TAG}-editor`;
 const CARD_TITLE = "Paper Trail";
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.0.1";
 const CARD_DESCRIPTION =
   "Digital purchase file cabinet for household receipts, manuals, warranties, and after-service lookup.";
 const CARD_PREFIX = "paper_trail";
 const STORAGE_PREFIX = "paper_trail";
 const ASSET_BASE_URL = "/paper_trail_static/assets";
 const SAVE_DEBOUNCE_MS = 400;
+const AUTO_SAVE_DEBOUNCE_MS = 500;
+const UNTITLED_PURCHASE_NAME = "Untitled Purchase";
 
 const INLINE_ASSETS = Object.freeze({});
 
@@ -950,7 +952,6 @@ class PaperTrailElement extends HTMLElement {
     this._wsSubscribing = false;
     this._wsSubscribedUserId = null;
     this._purchases = [];
-    this._brands = [];
     this._retailers = [];
     this._integrationOptions = {
       expiring_soon_days: 60,
@@ -974,9 +975,19 @@ class PaperTrailElement extends HTMLElement {
     this._copiedSerialToast = false;
     this._noticeText = "";
     this._noticeKind = "info";
+    this._modalPointerDownLayer = null;
 
-    // Add/Edit Purchase modal state
+    // Add/Edit Purchase modal & auto-save state
     this._purchaseModalOpen = false;
+    this._purchaseModalMode = "create";
+    this._purchaseFormOriginal = null;
+    this._createdDuringSessionId = null;
+    this._purchaseFormDirty = false;
+    this._purchaseAutoSaveTimer = null;
+    this._purchaseAutoSaveInFlight = null;
+    this._purchaseAutoSaveQueued = false;
+    this._purchaseAutoSaveModifiedExisting = false;
+    this._purchaseAutoSaveState = "";
     this._purchaseFormError = "";
     this._purchaseFormSaving = false;
     this._purchaseFormDraft = null;
@@ -1224,6 +1235,13 @@ class PaperTrailElement extends HTMLElement {
       clearTimeout(this._saveDebounceTimer);
       this._saveDebounceTimer = null;
       this._persistUserConfigOverride();
+    }
+    if (this._purchaseAutoSaveTimer) {
+      clearTimeout(this._purchaseAutoSaveTimer);
+      this._purchaseAutoSaveTimer = null;
+      if (this._purchaseFormDirty) {
+        this._runPurchaseAutoSave();
+      }
     }
   }
 
@@ -1516,9 +1534,6 @@ class PaperTrailElement extends HTMLElement {
     if (Array.isArray(snapshot.purchases)) {
       this._purchases = snapshot.purchases;
     }
-    if (Array.isArray(snapshot.brands)) {
-      this._brands = snapshot.brands;
-    }
     if (Array.isArray(snapshot.retailers)) {
       this._retailers = snapshot.retailers;
     }
@@ -1554,7 +1569,7 @@ class PaperTrailElement extends HTMLElement {
     this._renderCabinetContent();
     this._refreshDatalists();
     if (this._activePurchaseId) {
-      this._renderDetailModal();
+      this._renderDetailModal({ fromBackendPush: true });
     }
   }
 
@@ -2266,19 +2281,77 @@ class PaperTrailElement extends HTMLElement {
         }
         .modal-header {
           display: flex;
-          align-items: center;
+          align-items: flex-start;
           justify-content: space-between;
           gap: 10px;
           padding: 12px 14px;
           border-bottom: 1px solid var(--pt-border);
           flex-shrink: 0;
         }
+        .modal-header-main {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 4px;
+          min-width: 0;
+          flex: 1;
+        }
+        .modal-title-row {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 8px;
+          min-width: 0;
+          max-width: 100%;
+        }
         .modal-title {
           font-size: 15px;
           font-weight: 600;
+          line-height: 1.28;
+          word-break: break-word;
+        }
+        .area-sub-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          font-size: 10.5px;
+          font-weight: 600;
+          line-height: 1.2;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: var(--pt-surface);
+          border: 1px solid var(--pt-border);
+          color: var(--pt-muted);
+          max-width: 100%;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+        }
+        .autosave-pill {
+          display: none;
+          align-items: center;
+          font-size: 11px;
+          font-weight: 600;
+          padding: 2px 8px;
+          border-radius: 999px;
+          border: 1px solid var(--pt-border);
+          background: var(--pt-surface);
+          color: var(--pt-muted);
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
+        .autosave-pill[data-visible="true"] {
+          display: inline-flex;
+        }
+        .autosave-pill[data-state="saved"] {
+          color: var(--pt-ok);
+          border-color: color-mix(in srgb, var(--pt-ok) 42%, transparent);
+          background: color-mix(in srgb, var(--pt-ok) 11%, var(--pt-bg));
+        }
+        .autosave-pill[data-state="error"] {
+          color: var(--pt-danger);
+          border-color: color-mix(in srgb, var(--pt-danger) 42%, transparent);
+          background: color-mix(in srgb, var(--pt-danger) 11%, var(--pt-bg));
         }
         .icon-close-btn {
           appearance: none;
@@ -2297,6 +2370,7 @@ class PaperTrailElement extends HTMLElement {
           color: var(--pt-text);
         }
         .modal-body {
+          container-type: inline-size;
           flex: 1;
           overflow-y: auto;
           padding: 12px 14px;
@@ -2320,8 +2394,13 @@ class PaperTrailElement extends HTMLElement {
         /* Detail Modal Sections */
         .meta-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+          grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
+        }
+        @container (min-width: 500px) {
+          .meta-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+          }
         }
         .meta-cell {
           padding: 8px 10px;
@@ -2352,6 +2431,19 @@ class PaperTrailElement extends HTMLElement {
           text-overflow: ellipsis;
           white-space: nowrap;
         }
+        .meta-val[data-empty="true"] {
+          color: var(--pt-muted);
+          opacity: 0.72;
+        }
+        .meta-sub {
+          font-size: 10.5px;
+          font-weight: 600;
+          color: var(--pt-muted);
+          margin-top: 2px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
         .copy-pill {
           appearance: none;
           border: 1px solid var(--pt-border);
@@ -2373,6 +2465,25 @@ class PaperTrailElement extends HTMLElement {
           border-radius: 9px;
           background: var(--pt-surface);
           border: 1px solid var(--pt-border);
+        }
+        .warranty-status-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 11px;
+          font-weight: 600;
+          padding: 3px 10px;
+          border-radius: 999px;
+          border: 1px solid var(--pt-border);
+          background: var(--pt-bg);
+          color: var(--pt-muted);
+          margin-inline-start: auto;
+          white-space: nowrap;
+        }
+        .warranty-status-pill[data-status="active"] {
+          color: var(--pt-ok);
+          border-color: color-mix(in srgb, var(--pt-ok) 45%, transparent);
+          background: color-mix(in srgb, var(--pt-ok) 12%, var(--pt-bg));
         }
         .notes-block {
           padding: 10px 12px;
@@ -2499,6 +2610,21 @@ class PaperTrailElement extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 10px;
+        }
+        .selected-file-pill {
+          display: none;
+          align-items: center;
+          gap: 6px;
+          font-size: 11.5px;
+          font-weight: 600;
+          color: var(--pt-ok);
+          padding: 4px 9px;
+          border-radius: 8px;
+          background: color-mix(in srgb, var(--pt-ok) 11%, var(--pt-bg));
+          border: 1px solid color-mix(in srgb, var(--pt-ok) 38%, transparent);
+        }
+        .selected-file-pill[data-visible="true"] {
+          display: inline-flex;
         }
 
         /* Document Viewer */
@@ -2701,7 +2827,7 @@ class PaperTrailElement extends HTMLElement {
                   type="search"
                   class="search-input"
                   data-role="search-input"
-                  placeholder="Search item, brand, model, serial, retailer, notes..."
+                  placeholder="Search item, model, serial, retailer, notes..."
                   aria-label="Search purchases"
                 />
               </div>
@@ -2748,7 +2874,6 @@ class PaperTrailElement extends HTMLElement {
           <!-- Document Viewer Lightbox Modal -->
           <div class="modal-layer" data-role="viewer-modal" data-z="top" data-open="false"></div>
 
-          <datalist id="pt-brands-list" data-role="brands-datalist"></datalist>
           <datalist id="pt-retailers-list" data-role="retailers-datalist"></datalist>
         </div>
 
@@ -2850,13 +2975,28 @@ class PaperTrailElement extends HTMLElement {
       }
     });
 
-    for (const role of ["detail-modal", "purchase-modal", "viewer-modal"]) {
+    // Note: `purchase-modal` intentionally ignores backdrop clicks so partially filled
+    // items are never dismissed accidentally by clicking outside the dialog.
+    for (const role of ["detail-modal", "viewer-modal"]) {
       const layer = this.shadowRoot.querySelector(`[data-role="${role}"]`);
+      layer.addEventListener("pointerdown", (ev) => {
+        this._modalPointerDownLayer = ev.target === layer ? layer : null;
+      });
       layer.addEventListener("click", (ev) => {
-        if (ev.target === layer) {
-          if (role === "viewer-modal") this._closeViewerModal();
-          else if (role === "purchase-modal") this._closePurchaseModal();
-          else if (role === "detail-modal") this._closeDetailModal();
+        const startedOnBackdrop = this._modalPointerDownLayer === layer;
+        this._modalPointerDownLayer = null;
+        if (ev.target !== layer || !startedOnBackdrop) return;
+        if (role === "viewer-modal") {
+          this._closeViewerModal();
+        } else if (
+          role === "detail-modal" &&
+          !this._uploadPanelOpen &&
+          !this._uploadBusy &&
+          !this._editingAttachmentId &&
+          !this._confirmDeletePurchaseId &&
+          !this._confirmDeleteAttachmentId
+        ) {
+          this._closeDetailModal();
         }
       });
     }
@@ -2868,7 +3008,7 @@ class PaperTrailElement extends HTMLElement {
         this._closeViewerModal();
       } else if (this._purchaseModalOpen) {
         ev.stopPropagation();
-        this._closePurchaseModal();
+        this._closePurchaseModalWithFlush();
       } else if (this._activePurchaseId) {
         ev.stopPropagation();
         this._closeDetailModal();
@@ -3089,15 +3229,6 @@ class PaperTrailElement extends HTMLElement {
   }
 
   _refreshDatalists() {
-    const brandsDl = this.shadowRoot?.querySelector('[data-role="brands-datalist"]');
-    if (brandsDl) {
-      const nodes = this._brands.map((b) => {
-        const opt = document.createElement("option");
-        opt.value = String(b);
-        return opt;
-      });
-      brandsDl.replaceChildren(...nodes);
-    }
     const retailersDl = this.shadowRoot?.querySelector('[data-role="retailers-datalist"]');
     if (retailersDl) {
       const nodes = this._retailers.map((r) => {
@@ -3171,10 +3302,33 @@ class PaperTrailElement extends HTMLElement {
     this._renderDrawersOnly();
   }
 
-  _collectExpiringAttachments(lookaheadDays) {
+  _getWarrantyDeadlineLabel(purchase) {
+    const wp = String(purchase?.warranty_provider || "").trim();
+    if (wp === "manufacturer") return "Manufacturer Warranty";
+    if (wp === "extended_plan") return "Extended Warranty";
+    if (wp === "retailer") return "Retailer Warranty";
+    if (wp === "credit_card") return "Credit Card Warranty";
+    return "Warranty";
+  }
+
+  _collectExpiringDeadlines(lookaheadDays) {
     const items = [];
     for (const purchase of this._purchases) {
       if (!purchase || purchase.status !== "active") continue;
+
+      if (purchase.warranty_expiration_date) {
+        const wDays = computeDaysUntil(purchase.warranty_expiration_date);
+        if (wDays !== null && wDays <= lookaheadDays && wDays >= -30) {
+          items.push({
+            purchase,
+            attachment: null,
+            daysUntil: wDays,
+            tone: "warranty",
+            dateTypeLabel: this._getWarrantyDeadlineLabel(purchase),
+          });
+        }
+      }
+
       for (const att of purchase.attachments || []) {
         if (!att || !att.expiration_date) continue;
         const days = computeDaysUntil(att.expiration_date);
@@ -3205,7 +3359,7 @@ class PaperTrailElement extends HTMLElement {
     const strip = this.shadowRoot?.querySelector('[data-role="attention-strip"]');
     if (!strip) return;
 
-    const expiring = this._collectExpiringAttachments(lookaheadDays);
+    const expiring = this._collectExpiringDeadlines(lookaheadDays);
     if (expiring.length === 0) {
       strip.dataset.visible = "false";
       strip.replaceChildren();
@@ -3236,7 +3390,6 @@ class PaperTrailElement extends HTMLElement {
     if (!queryLower) return true;
     const fields = [
       purchase.name,
-      purchase.brand,
       purchase.model_number,
       purchase.serial_number,
       purchase.retailer,
@@ -3247,8 +3400,21 @@ class PaperTrailElement extends HTMLElement {
     return fields.some((f) => typeof f === "string" && f.toLowerCase().includes(queryLower));
   }
 
-  _nearestAttachmentDeadline(purchase) {
+  _nearestPurchaseDeadline(purchase) {
     let best = null;
+
+    if (purchase.warranty_expiration_date) {
+      const wDays = computeDaysUntil(purchase.warranty_expiration_date);
+      if (wDays !== null) {
+        best = {
+          days: wDays,
+          date: purchase.warranty_expiration_date,
+          label: this._getWarrantyDeadlineLabel(purchase),
+          tone: "warranty",
+        };
+      }
+    }
+
     for (const att of purchase.attachments || []) {
       if (!att || !att.expiration_date) continue;
       const days = computeDaysUntil(att.expiration_date);
@@ -3460,9 +3626,8 @@ class PaperTrailElement extends HTMLElement {
     }
 
     const subtitleParts = [
-      purchase.brand,
-      purchase.model_number ? `Model ${purchase.model_number}` : null,
       purchase.retailer,
+      purchase.model_number ? `Model ${purchase.model_number}` : null,
     ].filter(Boolean);
     const subText =
       subtitleParts.length > 0
@@ -3471,6 +3636,11 @@ class PaperTrailElement extends HTMLElement {
     const subEl = createEl("div", "folder-sub", subText);
 
     const badges = createEl("div", "folder-badges");
+    if (purchase.name === UNTITLED_PURCHASE_NAME) {
+      const draftBadge = createEl("span", "mini-badge", "Draft");
+      draftBadge.dataset.tone = "warranty";
+      badges.appendChild(draftBadge);
+    }
     badges.appendChild(createEl("span", "mini-badge", purchase.purchase_date || ""));
     const attCount = Array.isArray(purchase.attachments) ? purchase.attachments.length : 0;
     badges.appendChild(
@@ -3478,7 +3648,7 @@ class PaperTrailElement extends HTMLElement {
     );
 
     const nearest =
-      purchase.status === "active" ? this._nearestAttachmentDeadline(purchase) : null;
+      purchase.status === "active" ? this._nearestPurchaseDeadline(purchase) : null;
     if (nearest) {
       const expBadge = createEl(
         "span",
@@ -3525,15 +3695,17 @@ class PaperTrailElement extends HTMLElement {
     return cardBtn;
   }
 
-  async _copyTextToClipboard(text, successMsg) {
+  async _copyTextToClipboard(text, successMsg, fallbackPrefix = "Copied") {
     try {
       if (navigator?.clipboard?.writeText) {
         await navigator.clipboard.writeText(String(text));
         this._showNotice(successMsg, "success");
+        return;
       }
     } catch (_) {
-      this._showNotice(`Serial #: ${text}`, "info");
+      // Fall through to notice fallback when clipboard permissions are restricted
     }
+    this._showNotice(`${fallbackPrefix}: ${text}`, "info");
   }
 
   /* ---------------------- Purchase Folder Detail Modal --------------------- */
@@ -3562,7 +3734,8 @@ class PaperTrailElement extends HTMLElement {
     }
   }
 
-  _renderDetailModal() {
+  _renderDetailModal(options = {}) {
+    const fromBackendPush = Boolean(options?.fromBackendPush);
     const layer = this.shadowRoot?.querySelector('[data-role="detail-modal"]');
     if (!layer) return;
 
@@ -3573,14 +3746,18 @@ class PaperTrailElement extends HTMLElement {
       return;
     }
 
-    // Preserve active typing / file selection inside upload or inline edit form across live WS pushes
-    if (
-      layer.dataset.open === "true" &&
-      (this._uploadBusy ||
-        (this._uploadPanelOpen &&
-          layer.contains(this.shadowRoot.activeElement)))
-    ) {
-      return;
+    // Preserve active typing / file selection inside upload or inline attachment-edit form
+    // ONLY during incoming live WS pushes (never blocking explicit user button clicks).
+    if (fromBackendPush && layer.dataset.open === "true") {
+      const activeEl = this.shadowRoot.activeElement;
+      const inInlineSubForm = Boolean(
+        activeEl &&
+          typeof activeEl.closest === "function" &&
+          activeEl.closest('[data-role="upload-card"], [data-role="attachment-edit-form"]')
+      );
+      if (this._uploadBusy || inInlineSubForm) {
+        return;
+      }
     }
 
     layer.dataset.open = "true";
@@ -3591,31 +3768,57 @@ class PaperTrailElement extends HTMLElement {
     sheet.setAttribute("aria-label", purchase.name);
 
     const header = createEl("div", "modal-header");
-    header.appendChild(createEl("div", "modal-title", purchase.name));
+    const headerMain = createEl("div", "modal-header-main");
+    headerMain.appendChild(createEl("div", "modal-title", purchase.name));
+    const areaPill = createEl(
+      "span",
+      "area-sub-pill",
+      this._resolveAreaName(purchase.area_id)
+    );
+    areaPill.dataset.role = "detail-area-pill";
+    areaPill.title = `Home Assistant Area: ${this._resolveAreaName(purchase.area_id)}`;
+    headerMain.appendChild(areaPill);
+
     const closeBtn = createEl("button", "icon-close-btn", "\u00D7");
     closeBtn.type = "button";
     closeBtn.dataset.haptic = "light";
     closeBtn.setAttribute("aria-label", "Close folder details");
     closeBtn.addEventListener("click", () => this._closeDetailModal());
-    header.appendChild(closeBtn);
+    header.append(headerMain, closeBtn);
 
     const body = createEl("div", "modal-body");
 
-    // 1. Structured Metadata Grid
+    // 1. Structured 2x4 Metadata Grid:
+    // Row 1: Category · Retailer · Price · Purchase Date
+    // Row 2: Item (Copy) · Model # (Copy) · Serial # (Copy) · Warranty Expiration Date
     const metaGrid = createEl("div", "meta-grid");
-    const addMetaCell = (label, value, copyable = false) => {
-      if (value === null || value === undefined || String(value).trim() === "") return;
+    const addMetaCell = (label, value, { copyable = false, subText = "" } = {}) => {
+      const hasVal =
+        value !== null && value !== undefined && String(value).trim() !== "";
+      const displayVal = hasVal ? String(value).trim() : "\u2014";
       const cell = createEl("div", "meta-cell");
       cell.appendChild(createEl("div", "meta-label", label));
+
       const row = createEl("div", "meta-val-row");
-      row.appendChild(createEl("span", "meta-val", String(value)));
-      if (copyable) {
+      const valSpan = createEl("span", "meta-val", displayVal);
+      if (!hasVal) {
+        valSpan.dataset.empty = "true";
+      } else {
+        valSpan.title = displayVal;
+      }
+      row.appendChild(valSpan);
+
+      if (copyable && hasVal) {
         const copyBtn = createEl("button", "copy-pill", "Copy");
         copyBtn.type = "button";
         copyBtn.dataset.haptic = "light";
         copyBtn.setAttribute("aria-label", `Copy ${label}`);
         copyBtn.addEventListener("click", () => {
-          this._copyTextToClipboard(String(value), `Copied ${label} to clipboard`);
+          this._copyTextToClipboard(
+            displayVal,
+            `Copied ${label} to clipboard`,
+            label
+          );
           copyBtn.textContent = "Copied";
           setTimeout(() => {
             copyBtn.textContent = "Copy";
@@ -3624,56 +3827,81 @@ class PaperTrailElement extends HTMLElement {
         row.appendChild(copyBtn);
       }
       cell.appendChild(row);
+
+      if (subText) {
+        cell.appendChild(createEl("div", "meta-sub", subText));
+      }
       metaGrid.appendChild(cell);
     };
 
+    // Row 1
     addMetaCell("Category", CATEGORY_LABELS[purchase.category] || purchase.category);
-    addMetaCell("Area", this._resolveAreaName(purchase.area_id));
-    addMetaCell("Purchase Date", purchase.purchase_date);
+    addMetaCell("Retailer", purchase.retailer);
     addMetaCell(
       "Price",
       formatCurrencyAmount(purchase.price, this._currency, this._hass?.locale?.language)
     );
-    addMetaCell("Brand", purchase.brand);
-    addMetaCell("Retailer", purchase.retailer);
-    addMetaCell("Model #", purchase.model_number);
-    addMetaCell("Serial #", purchase.serial_number, true);
-    addMetaCell(
-      "Status",
-      purchase.status === "archived" ? "Archived" : "Active"
-    );
+    addMetaCell("Purchase Date", purchase.purchase_date);
+
+    // Row 2
+    addMetaCell("Item", purchase.name, {
+      copyable: purchase.name !== UNTITLED_PURCHASE_NAME,
+    });
+    addMetaCell("Model #", purchase.model_number, { copyable: true });
+    addMetaCell("Serial #", purchase.serial_number, { copyable: true });
+
+    const warrantyDays = purchase.warranty_expiration_date
+      ? computeDaysUntil(purchase.warranty_expiration_date)
+      : null;
+    addMetaCell("Warranty Expires", purchase.warranty_expiration_date, {
+      subText:
+        warrantyDays !== null && purchase.status !== "archived"
+          ? formatDeadlineCountdown(warrantyDays)
+          : "",
+    });
     body.appendChild(metaGrid);
 
-    // 2. After-Service Action Bar
+    // 2. Warranty & After-Service Section (houses Active / Archived status pill)
     const safeTel = sanitizeTelHref(purchase.support_phone || "");
     const safeUrl = sanitizeHttpUrl(purchase.support_url || "");
     const wpLabel = purchase.warranty_provider
       ? WARRANTY_PROVIDER_LABELS[purchase.warranty_provider] || purchase.warranty_provider
       : "";
 
-    if (safeTel || safeUrl || wpLabel) {
-      const actionBar = createEl("div", "action-bar");
-      if (wpLabel) {
-        actionBar.appendChild(
-          createEl("span", "mini-badge", `Warranty: ${wpLabel}`)
-        );
-      }
-      if (safeTel) {
-        const callLink = createEl("a", "btn-secondary", `Call ${purchase.support_phone}`);
-        callLink.href = safeTel;
-        callLink.dataset.haptic = "light";
-        actionBar.appendChild(callLink);
-      }
-      if (safeUrl) {
-        const urlLink = createEl("a", "btn-secondary", "Support Website \u2197");
-        urlLink.href = safeUrl;
-        urlLink.target = "_blank";
-        urlLink.rel = "noopener noreferrer";
-        urlLink.dataset.haptic = "light";
-        actionBar.appendChild(urlLink);
-      }
-      body.appendChild(actionBar);
+    const actionBar = createEl("div", "action-bar");
+    actionBar.dataset.role = "warranty-section";
+    actionBar.appendChild(
+      createEl(
+        "span",
+        "mini-badge",
+        wpLabel ? `Warranty: ${wpLabel}` : "Warranty"
+      )
+    );
+    if (safeTel) {
+      const callLink = createEl("a", "btn-secondary", `Call ${purchase.support_phone}`);
+      callLink.href = safeTel;
+      callLink.dataset.haptic = "light";
+      actionBar.appendChild(callLink);
     }
+    if (safeUrl) {
+      const urlLink = createEl("a", "btn-secondary", "Support Website \u2197");
+      urlLink.href = safeUrl;
+      urlLink.target = "_blank";
+      urlLink.rel = "noopener noreferrer";
+      urlLink.dataset.haptic = "light";
+      actionBar.appendChild(urlLink);
+    }
+
+    const isArchived = purchase.status === "archived";
+    const statusPill = createEl(
+      "span",
+      "warranty-status-pill",
+      isArchived ? "Archived" : "Active"
+    );
+    statusPill.dataset.role = "warranty-status-pill";
+    statusPill.dataset.status = isArchived ? "archived" : "active";
+    actionBar.appendChild(statusPill);
+    body.appendChild(actionBar);
 
     // 3. Notes Block
     if (purchase.notes) {
@@ -3698,11 +3926,27 @@ class PaperTrailElement extends HTMLElement {
         this._uploadPanelOpen ? "Close Upload" : "+ Add File"
       );
       toggleUploadBtn.type = "button";
+      toggleUploadBtn.dataset.role = "toggle-upload-btn";
       toggleUploadBtn.dataset.haptic = "light";
       toggleUploadBtn.addEventListener("click", () => {
-        this._uploadPanelOpen = !this._uploadPanelOpen;
+        const opening = !this._uploadPanelOpen;
+        this._uploadPanelOpen = opening;
         this._uploadError = "";
         this._renderDetailModal();
+        if (opening) {
+          const uploadCard = layer.querySelector('[data-role="upload-card"]');
+          const fileInput = layer.querySelector('[data-role="upload-file-input"]');
+          if (uploadCard && typeof uploadCard.scrollIntoView === "function") {
+            uploadCard.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          }
+          if (fileInput && typeof fileInput.click === "function") {
+            try {
+              fileInput.click();
+            } catch (_) {
+              // Keep visible file chooser input ready inside .upload-card
+            }
+          }
+        }
       });
       attHeader.appendChild(toggleUploadBtn);
     }
@@ -3791,6 +4035,7 @@ class PaperTrailElement extends HTMLElement {
 
   _buildUploadPanelNode(purchase) {
     const box = createEl("form", "upload-card");
+    box.dataset.role = "upload-card";
     box.addEventListener("submit", (ev) => ev.preventDefault());
 
     if (this._uploadError) {
@@ -3810,8 +4055,12 @@ class PaperTrailElement extends HTMLElement {
     const fileInput = createEl("input", "form-input");
     fileInput.type = "file";
     fileInput.id = "pt-upload-file";
+    fileInput.dataset.role = "upload-file-input";
     fileInput.accept = "image/jpeg,image/png,image/webp,application/pdf";
-    fileField.append(fileLabel, fileInput);
+
+    const selectedPill = createEl("div", "selected-file-pill");
+    selectedPill.dataset.role = "selected-file-pill";
+    fileField.append(fileLabel, fileInput, selectedPill);
 
     // Document type
     const docField = createEl("div", "form-field");
@@ -3825,6 +4074,24 @@ class PaperTrailElement extends HTMLElement {
       docSelect.appendChild(o);
     }
     docField.append(docLabel, docSelect);
+
+    fileInput.addEventListener("change", () => {
+      const chosen = fileInput.files && fileInput.files[0];
+      if (chosen) {
+        selectedPill.textContent = `Selected: ${chosen.name} (${formatByteSize(chosen.size)})`;
+        selectedPill.dataset.visible = "true";
+        const errNode = box.querySelector(".form-error");
+        if (errNode) errNode.remove();
+        this._uploadError = "";
+        const lowerName = String(chosen.name || "").toLowerCase();
+        if (lowerName.includes("manual")) docSelect.value = "manual";
+        else if (lowerName.includes("warranty")) docSelect.value = "warranty";
+        else if (lowerName.includes("serial")) docSelect.value = "serial_plate";
+      } else {
+        selectedPill.textContent = "";
+        selectedPill.dataset.visible = "false";
+      }
+    });
 
     // Date type
     const dtField = createEl("div", "form-field");
@@ -3857,6 +4124,7 @@ class PaperTrailElement extends HTMLElement {
       this._uploadBusy ? "Uploading..." : "Upload Document"
     );
     uploadBtn.type = "button";
+    uploadBtn.dataset.role = "upload-submit-btn";
     uploadBtn.disabled = this._uploadBusy;
     uploadBtn.addEventListener("click", async () => {
       const chosen = fileInput.files && fileInput.files[0];
@@ -3910,7 +4178,16 @@ class PaperTrailElement extends HTMLElement {
       }
     });
 
-    actions.appendChild(uploadBtn);
+    const cancelUploadBtn = createEl("button", "btn-secondary", "Cancel");
+    cancelUploadBtn.type = "button";
+    cancelUploadBtn.dataset.haptic = "light";
+    cancelUploadBtn.addEventListener("click", () => {
+      this._uploadPanelOpen = false;
+      this._uploadError = "";
+      this._renderDetailModal();
+    });
+
+    actions.append(uploadBtn, cancelUploadBtn);
     box.append(grid, actions);
     return box;
   }
@@ -4070,6 +4347,7 @@ class PaperTrailElement extends HTMLElement {
 
   _buildAttachmentEditForm(purchaseId, att) {
     const wrap = createEl("div", "form-grid");
+    wrap.dataset.role = "attachment-edit-form";
 
     const docSelect = createEl("select", "form-select");
     docSelect.setAttribute("aria-label", "Document Type");
@@ -4264,22 +4542,58 @@ class PaperTrailElement extends HTMLElement {
 
   /* ----------------------- Add / Edit Purchase Modal ----------------------- */
 
+  _clearPurchaseAutoSaveTimer() {
+    if (this._purchaseAutoSaveTimer) {
+      clearTimeout(this._purchaseAutoSaveTimer);
+      this._purchaseAutoSaveTimer = null;
+    }
+  }
+
+  _updateAutoSavePill(state = "", text = "") {
+    this._purchaseAutoSaveState = state;
+    const pill = this.shadowRoot?.querySelector('[data-role="autosave-pill"]');
+    if (!pill) return;
+    if (!state || !text) {
+      pill.dataset.visible = "false";
+      pill.dataset.state = "";
+      pill.textContent = "";
+      return;
+    }
+    pill.dataset.visible = "true";
+    pill.dataset.state = state;
+    pill.textContent = text;
+  }
+
   _openPurchaseModal(existingPurchase = null) {
+    this._clearPurchaseAutoSaveTimer();
+    this._purchaseAutoSaveQueued = false;
     this._purchaseModalOpen = true;
+    this._purchaseModalMode = existingPurchase ? "edit" : "create";
+    this._purchaseFormOriginal = existingPurchase ? deepClone(existingPurchase) : null;
+    this._createdDuringSessionId = null;
+    this._purchaseFormDirty = false;
+    this._purchaseAutoSaveModifiedExisting = false;
+    this._purchaseAutoSaveState = "";
     this._purchaseFormError = "";
     this._purchaseFormSaving = false;
+
+    const existingName =
+      existingPurchase && existingPurchase.name !== UNTITLED_PURCHASE_NAME
+        ? existingPurchase.name || ""
+        : "";
+
     this._purchaseFormDraft = existingPurchase
       ? {
           id: existingPurchase.id,
-          name: existingPurchase.name || "",
+          name: existingName,
           category: existingPurchase.category || "appliances",
           area_id: existingPurchase.area_id || "",
           purchase_date: existingPurchase.purchase_date || todayIsoDate(),
+          warranty_expiration_date: existingPurchase.warranty_expiration_date || "",
           price:
             existingPurchase.price !== null && existingPurchase.price !== undefined
               ? String(existingPurchase.price)
               : "",
-          brand: existingPurchase.brand || "",
           retailer: existingPurchase.retailer || "",
           model_number: existingPurchase.model_number || "",
           serial_number: existingPurchase.serial_number || "",
@@ -4295,8 +4609,8 @@ class PaperTrailElement extends HTMLElement {
           category: "appliances",
           area_id: "",
           purchase_date: todayIsoDate(),
+          warranty_expiration_date: "",
           price: "",
-          brand: "",
           retailer: "",
           model_number: "",
           serial_number: "",
@@ -4309,8 +4623,15 @@ class PaperTrailElement extends HTMLElement {
     this._renderPurchaseModal();
   }
 
-  _closePurchaseModal() {
+  _resetAndHidePurchaseModal() {
+    this._clearPurchaseAutoSaveTimer();
+    this._purchaseAutoSaveQueued = false;
     this._purchaseModalOpen = false;
+    this._purchaseFormOriginal = null;
+    this._createdDuringSessionId = null;
+    this._purchaseFormDirty = false;
+    this._purchaseAutoSaveModifiedExisting = false;
+    this._purchaseAutoSaveState = "";
     this._purchaseFormError = "";
     this._purchaseFormSaving = false;
     this._purchaseFormDraft = null;
@@ -4319,6 +4640,227 @@ class PaperTrailElement extends HTMLElement {
       layer.dataset.open = "false";
       layer.replaceChildren();
     }
+  }
+
+  _buildAutoSavePayload(draft) {
+    const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(draft.purchase_date || "").trim())
+      ? String(draft.purchase_date).trim()
+      : this._purchaseFormOriginal?.purchase_date || todayIsoDate();
+
+    const rawWarrantyExp = String(draft.warranty_expiration_date || "").trim();
+    const cleanWarrantyExp = /^\d{4}-\d{2}-\d{2}$/.test(rawWarrantyExp)
+      ? rawWarrantyExp
+      : null;
+
+    const rawPrice = String(draft.price ?? "").trim();
+    let cleanPrice = null;
+    if (rawPrice !== "") {
+      const num = Number(rawPrice);
+      if (Number.isFinite(num) && num >= 0) {
+        cleanPrice = num;
+      }
+    }
+
+    const rawUrl = String(draft.support_url || "").trim();
+    const cleanUrl = rawUrl ? sanitizeHttpUrl(rawUrl) || null : null;
+
+    return {
+      id: draft.id || this._createdDuringSessionId || null,
+      name: String(draft.name || "").trim() || UNTITLED_PURCHASE_NAME,
+      category: CATEGORY_LABELS[draft.category] ? draft.category : "appliances",
+      area_id: String(draft.area_id || "").trim() || null,
+      purchase_date: cleanDate,
+      warranty_expiration_date: cleanWarrantyExp,
+      price: cleanPrice,
+      retailer: String(draft.retailer || "").trim() || null,
+      model_number: String(draft.model_number || "").trim() || null,
+      serial_number: String(draft.serial_number || "").trim() || null,
+      warranty_provider: draft.warranty_provider || null,
+      support_phone: String(draft.support_phone || "").trim() || null,
+      support_url: cleanUrl,
+      notes: String(draft.notes || "").trim() || null,
+      status: draft.status || "active",
+    };
+  }
+
+  _schedulePurchaseAutoSave() {
+    if (!this._purchaseModalOpen || !this._purchaseFormDraft || this._purchaseFormSaving) {
+      return;
+    }
+    this._purchaseFormDirty = true;
+    this._clearPurchaseAutoSaveTimer();
+    this._updateAutoSavePill("saving", "Saving\u2026");
+    this._purchaseAutoSaveTimer = setTimeout(() => {
+      this._purchaseAutoSaveTimer = null;
+      this._runPurchaseAutoSave();
+    }, AUTO_SAVE_DEBOUNCE_MS);
+  }
+
+  async _runPurchaseAutoSave() {
+    if (
+      !this._purchaseFormDraft ||
+      !this._hass ||
+      typeof this._hass.callWS !== "function"
+    ) {
+      return null;
+    }
+
+    if (this._purchaseAutoSaveInFlight) {
+      this._purchaseAutoSaveQueued = true;
+      return this._purchaseAutoSaveInFlight;
+    }
+
+    const runLoop = async () => {
+      let latestSaved = null;
+      do {
+        this._purchaseAutoSaveQueued = false;
+        if (!this._purchaseFormDraft) break;
+        const payload = this._buildAutoSavePayload(this._purchaseFormDraft);
+        this._updateAutoSavePill("saving", "Saving\u2026");
+        try {
+          const res = await this._hass.callWS({
+            type: "paper_trail/upsert",
+            purchase: payload,
+            op_id: makeOpId(),
+          });
+          const saved = res?.purchase || res;
+          latestSaved = saved;
+          if (saved?.id) {
+            if (this._purchaseFormDraft && !this._purchaseFormDraft.id) {
+              this._purchaseFormDraft.id = saved.id;
+            }
+            if (this._purchaseModalMode === "create" && !this._createdDuringSessionId) {
+              this._createdDuringSessionId = saved.id;
+            }
+            if (this._purchaseModalMode === "edit") {
+              this._purchaseAutoSaveModifiedExisting = true;
+            }
+          }
+          if (!this._purchaseAutoSaveQueued) {
+            this._updateAutoSavePill("saved", "Auto-saved");
+          }
+        } catch (_) {
+          if (!this._purchaseAutoSaveQueued) {
+            this._updateAutoSavePill("error", "Auto-save pending");
+          }
+        }
+      } while (this._purchaseAutoSaveQueued && this._purchaseFormDraft);
+
+      this._purchaseAutoSaveInFlight = null;
+      if (latestSaved) {
+        await this._refreshBackendList();
+      }
+      return latestSaved;
+    };
+
+    this._purchaseAutoSaveInFlight = runLoop();
+    return this._purchaseAutoSaveInFlight;
+  }
+
+  async _closePurchaseModalWithFlush() {
+    if (!this._purchaseModalOpen) return;
+    const wasCreate = this._purchaseModalMode === "create";
+    const hadPendingTimer = Boolean(this._purchaseAutoSaveTimer);
+    this._clearPurchaseAutoSaveTimer();
+
+    if (this._purchaseFormDirty && (hadPendingTimer || !this._createdDuringSessionId)) {
+      await this._runPurchaseAutoSave();
+    } else if (this._purchaseAutoSaveInFlight) {
+      await this._purchaseAutoSaveInFlight;
+    }
+
+    const savedPartialId = this._createdDuringSessionId;
+    this._resetAndHidePurchaseModal();
+    if (wasCreate && savedPartialId) {
+      this._showNotice(
+        "Partial purchase auto-saved. Click it anytime to finish or delete.",
+        "info"
+      );
+    }
+  }
+
+  async _cancelPurchaseModal() {
+    if (!this._purchaseModalOpen) return;
+    const mode = this._purchaseModalMode;
+    const original = this._purchaseFormOriginal ? deepClone(this._purchaseFormOriginal) : null;
+    const modifiedExisting = this._purchaseAutoSaveModifiedExisting;
+
+    this._clearPurchaseAutoSaveTimer();
+    this._purchaseAutoSaveQueued = false;
+
+    const cancelBtn = this.shadowRoot?.querySelector('[data-role="purchase-cancel-btn"]');
+    const saveBtn = this.shadowRoot?.querySelector('[data-role="purchase-save-btn"]');
+    if (cancelBtn) cancelBtn.disabled = true;
+    if (saveBtn) saveBtn.disabled = true;
+
+    if (this._purchaseAutoSaveInFlight) {
+      try {
+        await this._purchaseAutoSaveInFlight;
+      } catch (_) {
+        // Ignore in-flight errors before cleanup
+      }
+    }
+
+    const createdId =
+      mode === "create"
+        ? this._createdDuringSessionId || this._purchaseFormDraft?.id || ""
+        : "";
+
+    if (
+      mode === "create" &&
+      createdId &&
+      this._hass &&
+      typeof this._hass.callWS === "function"
+    ) {
+      try {
+        await this._hass.callWS({
+          type: "paper_trail/delete",
+          purchase_id: createdId,
+          op_id: makeOpId(),
+        });
+        if (this._activePurchaseId === createdId) {
+          this._activePurchaseId = null;
+        }
+        await this._refreshBackendList();
+      } catch (_) {
+        // Ignore if record had not been committed
+      }
+    } else if (
+      mode === "edit" &&
+      modifiedExisting &&
+      original?.id &&
+      this._hass &&
+      typeof this._hass.callWS === "function"
+    ) {
+      try {
+        await this._hass.callWS({
+          type: "paper_trail/upsert",
+          purchase: {
+            id: original.id,
+            name: original.name,
+            category: original.category,
+            area_id: original.area_id || null,
+            purchase_date: original.purchase_date,
+            warranty_expiration_date: original.warranty_expiration_date || null,
+            price: original.price ?? null,
+            retailer: original.retailer || null,
+            model_number: original.model_number || null,
+            serial_number: original.serial_number || null,
+            warranty_provider: original.warranty_provider || null,
+            support_phone: original.support_phone || null,
+            support_url: original.support_url || null,
+            notes: original.notes || null,
+            status: original.status || "active",
+          },
+          op_id: makeOpId(),
+        });
+        await this._refreshBackendList();
+      } catch (_) {
+        // Ignore revert failure
+      }
+    }
+
+    this._resetAndHidePurchaseModal();
   }
 
   _renderPurchaseModal() {
@@ -4332,7 +4874,7 @@ class PaperTrailElement extends HTMLElement {
 
     layer.dataset.open = "true";
     const draft = this._purchaseFormDraft;
-    const isEdit = Boolean(draft.id);
+    const isEdit = this._purchaseModalMode === "edit";
 
     const sheet = createEl("form", "modal-sheet");
     sheet.setAttribute("role", "dialog");
@@ -4343,15 +4885,22 @@ class PaperTrailElement extends HTMLElement {
     });
 
     const header = createEl("div", "modal-header");
-    header.appendChild(
+    const headerMain = createEl("div", "modal-header-main");
+    const titleRow = createEl("div", "modal-title-row");
+    titleRow.appendChild(
       createEl("div", "modal-title", isEdit ? "Edit Purchase Folder" : "New Purchase Folder")
     );
+    const autoSavePill = createEl("span", "autosave-pill");
+    autoSavePill.dataset.role = "autosave-pill";
+    titleRow.appendChild(autoSavePill);
+    headerMain.appendChild(titleRow);
+
     const closeBtn = createEl("button", "icon-close-btn", "\u00D7");
     closeBtn.type = "button";
     closeBtn.dataset.haptic = "light";
     closeBtn.setAttribute("aria-label", "Close purchase form");
-    closeBtn.addEventListener("click", () => this._closePurchaseModal());
-    header.appendChild(closeBtn);
+    closeBtn.addEventListener("click", () => this._closePurchaseModalWithFlush());
+    header.append(headerMain, closeBtn);
 
     const body = createEl("div", "modal-body");
     const errBox = createEl("div", "form-error", this._purchaseFormError);
@@ -4386,6 +4935,7 @@ class PaperTrailElement extends HTMLElement {
       inp.value = String(draft[key] ?? "");
       inp.addEventListener("input", () => {
         draft[key] = inp.value;
+        this._schedulePurchaseAutoSave();
       });
       wrap.append(lbl, inp);
       return wrap;
@@ -4405,6 +4955,7 @@ class PaperTrailElement extends HTMLElement {
       }
       sel.addEventListener("change", () => {
         draft[key] = sel.value;
+        this._schedulePurchaseAutoSave();
       });
       wrap.append(lbl, sel);
       return wrap;
@@ -4423,29 +4974,22 @@ class PaperTrailElement extends HTMLElement {
       draft.area_id = "";
     }
 
+    // Flow:
+    // 1) Category, Retailer, Price, Purchase Date
+    // 2) Item, Model #, Serial #, Warranty Expiration Date
+    // 3) Area, Warranty Provider, After-Service Phone, Support Website URL
+    // 4) Notes
     grid.append(
-      makeInputField({
-        key: "name",
-        label: "Item Name",
-        required: true,
-        placeholder: "LG Front-Load Washer",
-        full: true,
-      }),
       makeSelectField({
         key: "category",
         label: "Category *",
         options: CATEGORY_OPTIONS,
       }),
-      makeSelectField({
-        key: "area_id",
-        label: "Home Assistant Area",
-        options: areaOptions,
-      }),
       makeInputField({
-        key: "purchase_date",
-        label: "Purchase Date",
-        type: "date",
-        required: true,
+        key: "retailer",
+        label: "Retailer",
+        placeholder: "Costco, Home Depot...",
+        listId: "pt-retailers-list",
       }),
       makeInputField({
         key: "price",
@@ -4456,26 +5000,37 @@ class PaperTrailElement extends HTMLElement {
         placeholder: "899.99",
       }),
       makeInputField({
-        key: "brand",
-        label: "Brand",
-        placeholder: "LG, Bosch, Apple...",
-        listId: "pt-brands-list",
+        key: "purchase_date",
+        label: "Purchase Date",
+        type: "date",
+        required: true,
       }),
       makeInputField({
-        key: "retailer",
-        label: "Retailer",
-        placeholder: "Costco, Home Depot...",
-        listId: "pt-retailers-list",
+        key: "name",
+        label: "Item",
+        required: true,
+        placeholder: "Philips Sonicare Toothbrush, LG Front-Load Washer...",
+        full: true,
       }),
       makeInputField({
         key: "model_number",
         label: "Model #",
-        placeholder: "WM4000HWA",
+        placeholder: "HX7129/02",
       }),
       makeInputField({
         key: "serial_number",
         label: "Serial #",
         placeholder: "SN-123456789",
+      }),
+      makeInputField({
+        key: "warranty_expiration_date",
+        label: "Warranty Expiration Date",
+        type: "date",
+      }),
+      makeSelectField({
+        key: "area_id",
+        label: "Home Assistant Area",
+        options: areaOptions,
       }),
       makeSelectField({
         key: "warranty_provider",
@@ -4493,7 +5048,6 @@ class PaperTrailElement extends HTMLElement {
         label: "Support Website URL",
         type: "url",
         placeholder: "https://support.example.com",
-        full: true,
       })
     );
 
@@ -4509,6 +5063,7 @@ class PaperTrailElement extends HTMLElement {
     notesArea.value = String(draft.notes ?? "");
     notesArea.addEventListener("input", () => {
       draft.notes = notesArea.value;
+      this._schedulePurchaseAutoSave();
     });
     notesWrap.append(notesLbl, notesArea);
     grid.appendChild(notesWrap);
@@ -4518,8 +5073,9 @@ class PaperTrailElement extends HTMLElement {
     const footer = createEl("div", "modal-footer");
     const cancelBtn = createEl("button", "btn-secondary", "Cancel");
     cancelBtn.type = "button";
+    cancelBtn.dataset.role = "purchase-cancel-btn";
     cancelBtn.dataset.haptic = "light";
-    cancelBtn.addEventListener("click", () => this._closePurchaseModal());
+    cancelBtn.addEventListener("click", () => this._cancelPurchaseModal());
 
     const saveBtn = createEl(
       "button",
@@ -4545,21 +5101,32 @@ class PaperTrailElement extends HTMLElement {
     const saveBtn = this.shadowRoot?.querySelector('[data-role="purchase-save-btn"]');
     if (saveBtn) {
       saveBtn.disabled = false;
-      saveBtn.textContent = this._purchaseFormDraft?.id ? "Save Changes" : "Create Folder";
+      saveBtn.textContent = this._purchaseModalMode === "edit" ? "Save Changes" : "Create Folder";
     }
   }
 
   async _submitPurchaseForm() {
     if (!this._purchaseFormDraft || this._purchaseFormSaving) return;
+    this._clearPurchaseAutoSaveTimer();
+    this._purchaseAutoSaveQueued = false;
+
     const d = this._purchaseFormDraft;
     if (!String(d.name || "").trim()) {
       this._haptic("failure");
-      this._setPurchaseFormErrorInline("Item Name is required.");
+      this._setPurchaseFormErrorInline("Item is required.");
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.purchase_date || "").trim())) {
       this._haptic("failure");
       this._setPurchaseFormErrorInline("Purchase Date must be a valid YYYY-MM-DD date.");
+      return;
+    }
+    const rawWarrantyExp = String(d.warranty_expiration_date || "").trim();
+    if (rawWarrantyExp && !/^\d{4}-\d{2}-\d{2}$/.test(rawWarrantyExp)) {
+      this._haptic("failure");
+      this._setPurchaseFormErrorInline(
+        "Warranty Expiration Date must be a valid YYYY-MM-DD date."
+      );
       return;
     }
     if (String(d.support_url || "").trim() && !sanitizeHttpUrl(d.support_url)) {
@@ -4568,14 +5135,29 @@ class PaperTrailElement extends HTMLElement {
       return;
     }
 
+    this._purchaseFormSaving = true;
+    const saveBtn = this.shadowRoot?.querySelector('[data-role="purchase-save-btn"]');
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving...";
+    }
+
+    if (this._purchaseAutoSaveInFlight) {
+      try {
+        await this._purchaseAutoSaveInFlight;
+      } catch (_) {
+        // Proceed with explicit submit payload
+      }
+    }
+
     const payload = {
-      id: d.id || null,
+      id: d.id || this._createdDuringSessionId || null,
       name: d.name.trim(),
       category: d.category,
       area_id: d.area_id || null,
       purchase_date: d.purchase_date.trim(),
+      warranty_expiration_date: rawWarrantyExp || null,
       price: String(d.price || "").trim() === "" ? null : Number(d.price),
-      brand: d.brand.trim() || null,
       retailer: d.retailer.trim() || null,
       model_number: d.model_number.trim() || null,
       serial_number: d.serial_number.trim() || null,
@@ -4586,12 +5168,6 @@ class PaperTrailElement extends HTMLElement {
       status: d.status || "active",
     };
 
-    this._purchaseFormSaving = true;
-    const saveBtn = this.shadowRoot?.querySelector('[data-role="purchase-save-btn"]');
-    if (saveBtn) {
-      saveBtn.disabled = true;
-      saveBtn.textContent = "Saving...";
-    }
     this._expectHapticConfirmation("upsert_purchase");
 
     try {
@@ -4603,7 +5179,7 @@ class PaperTrailElement extends HTMLElement {
       const saved = res?.purchase || res;
       this._purchaseFormSaving = false;
       this._confirmPendingHaptic("upsert_purchase", "success");
-      this._closePurchaseModal();
+      this._resetAndHidePurchaseModal();
       await this._refreshBackendList();
       if (saved?.id) {
         this._openDetailModal(saved.id);

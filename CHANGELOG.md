@@ -4,6 +4,17 @@ All notable changes to **Paper Trail** (`paper-trail` / `custom_components/paper
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-15
+
+### Added
+- **Purchase-Level Warranty Expiration & Calendar Sync**: Added optional `warranty_expiration_date` on purchases that automatically surfaces as all-day `CalendarEvent` entries in `calendar.paper_trail` (`uid="<purchase_id>:warranty"`) alongside dated attachment deadlines.
+- **One-Tap Metadata Copy**: Added inline `Copy` buttons for `Item`, `Model #`, and `Serial #` in the Purchase Detail view.
+
+### Changed
+- **Direct Partial-Purchase Auto-Save & Modal Safety**: Add/Edit dialogs now ignore accidental outside backdrop clicks and auto-save partial entries directly to `.storage/paper_trail` via debounced `paper_trail/upsert` (with clean `+ Add Purchase` starts and automatic cleanup when clicking `Cancel` on a newly started record).
+- **Refined Purchase Detail Layout**: Organized Purchase Detail with a compact Home Assistant Area pill, a structured 2×4 metadata grid, and a unified Warranty & After-Service bar with an `Active` / `Archived` status pill.
+- **Streamlined Purchase Schema**: Removed the redundant standalone `Brand` field so product titles naturally carry brand names without duplicate entry.
+
 ## [1.0.0] - 2026-12-14
 
 ### Added

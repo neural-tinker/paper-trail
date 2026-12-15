@@ -4,7 +4,7 @@
   "target_type": "integration",
   "card_title": "Paper Trail",
   "card_description": "Digital purchase file cabinet for household receipts, manuals, warranties, and after-service lookup.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "github_owner": "neural-tinker",
   "repo_name": "paper-trail",
   "repo_url": "https://github.com/neural-tinker/paper-trail",
@@ -44,7 +44,6 @@
       "admin_control_only": false
     },
     "card_settings": {},
-    "brands": [],
     "retailers": [],
     "purchases": []
   }

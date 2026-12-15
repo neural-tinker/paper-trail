@@ -47,7 +47,7 @@ async def ws_list(
     connection: ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Return purchases, options, HA currency, and deduplicated Brand/Retailer catalogs."""
+    """Return purchases, options, HA currency, and deduplicated Retailer catalog."""
     store = get_store(hass)
     if store is None:
         connection.send_error(
@@ -108,11 +108,11 @@ async def ws_get_state(
         vol.Optional("name"): str,
         vol.Optional("category"): str,
         vol.Optional("area_id"): vol.Any(str, None),
-        vol.Optional("brand"): vol.Any(str, None),
         vol.Optional("retailer"): vol.Any(str, None),
         vol.Optional("model_number"): vol.Any(str, None),
         vol.Optional("serial_number"): vol.Any(str, None),
         vol.Optional("purchase_date"): str,
+        vol.Optional("warranty_expiration_date"): vol.Any(str, None),
         vol.Optional("price"): vol.Any(int, float, str, None),
         vol.Optional("warranty_provider"): vol.Any(str, None),
         vol.Optional("support_phone"): vol.Any(str, None),
