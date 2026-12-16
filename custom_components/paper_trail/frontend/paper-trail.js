@@ -1,6 +1,6 @@
 /*!
  * Paper Trail (paper-trail)
- * @version 1.0.1
+ * @version 1.0.2
  * @author neural-tinker
  * @license MIT
  * Copyright (c) 2026 neural-tinker
@@ -12,7 +12,7 @@ const EDITOR_TAG = `${CARD_TAG}-editor`;
 const ALIAS_CARD_TAG = "paper-trail-card";
 const ALIAS_EDITOR_TAG = `${ALIAS_CARD_TAG}-editor`;
 const CARD_TITLE = "Paper Trail";
-const CARD_VERSION = "1.0.1";
+const CARD_VERSION = "1.0.2";
 const CARD_DESCRIPTION =
   "Digital purchase file cabinet for household receipts, manuals, warranties, and after-service lookup.";
 const CARD_PREFIX = "paper_trail";
@@ -68,14 +68,12 @@ const DOC_TYPE_LABELS = Object.freeze(
 const DATE_TYPE_OPTIONS = Object.freeze([
   { value: "", label: "No tracked deadline" },
   { value: "return_window", label: "Return Window" },
-  { value: "manufacturer_warranty", label: "Manufacturer Warranty" },
   { value: "extended_warranty", label: "Extended Warranty" },
   { value: "other", label: "Other Deadline" },
 ]);
 
 const DATE_TYPE_LABELS = Object.freeze({
   return_window: "Return Window",
-  manufacturer_warranty: "Manufacturer Warranty",
   extended_warranty: "Extended Warranty",
   other: "Other",
 });
@@ -369,6 +367,84 @@ function createEl(tag, className = "", text = null) {
     el.textContent = String(text);
   }
   return el;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const MDI_FALLBACK_PATHS = Object.freeze({
+  "mdi:file-plus-outline":
+    "M14 2H6C4.89 2 4 2.89 4 4V20C4 21.11 4.89 22 6 22H13.81C13.28 21.09 13 20.05 13 19C13 18.67 13.03 18.33 13.08 18H6V4H13V9H18V13.08C18.33 13.03 18.67 13 19 13C19.34 13 19.67 13.03 20 13.08V8L14 2M18 15V18H15V20H18V23H20V20H23V18H20V15H18Z",
+  "mdi:close":
+    "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  "mdi:eye-outline":
+    "M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9M12,4.5C17,4.5 21.27,7.61 23,12C21.27,16.39 17,19.5 12,19.5C7,19.5 2.73,16.39 1,12C2.73,7.61 7,4.5 12,4.5M3.18,12C4.83,15.36 8.24,17.5 12,17.5C15.76,17.5 19.17,15.36 20.82,12C19.17,8.64 15.76,6.5 12,6.5C8.24,6.5 4.83,8.64 3.18,12Z",
+  "mdi:pencil-outline":
+    "M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z",
+  "mdi:delete-outline":
+    "M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19M8,9H16V19H8V9M15.5,4L14.5,3H9.5L8.5,4H5V6H19V4H15.5Z",
+  "mdi:delete-forever":
+    "M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19M8.46,11.88L9.87,10.47L12,12.59L14.12,10.47L15.53,11.88L13.41,14L15.53,16.12L14.12,17.53L12,15.41L9.88,17.53L8.47,16.12L10.59,14L8.46,11.88M15.5,4L14.5,3H9.5L8.5,4H5V6H19V4H15.5Z",
+  "mdi:content-save-outline":
+    "M17 3H5C3.89 3 3 3.9 3 5V19C3 20.1 3.89 21 5 21H19C20.1 21 21 20.1 21 19V7L17 3M19 19H5V5H16.17L19 7.83V19M12 12C10.34 12 9 13.34 9 15S10.34 18 12 18 15 16.66 15 15 13.66 12 12 12M6 6H15V10H6V6Z",
+  "mdi:upload":
+    "M9,16V10H5L12,3L19,10H15V16H9M5,20V18H19V20H5Z",
+  "mdi:archive-arrow-down-outline":
+    "M20 21H4V10H6V19H18V10H20V21M3 3H21V9H3V3M5 5V7H19V5M10.5 11V14H8L12 18L16 14H13.5V11",
+  "mdi:archive-arrow-up-outline":
+    "M20 21H4V10H6V19H18V10H20V21M3 3H21V9H3V3M5 5V7H19V5M10.5 17V14H8L12 10L16 14H13.5V17",
+  "mdi:magnify-minus-outline":
+    "M15.5,14H14.71L14.43,13.73C15.41,12.59 16,11.11 16,9.5A6.5,6.5 0 0,0 9.5,3A6.5,6.5 0 0,0 3,9.5A6.5,6.5 0 0,0 9.5,16C11.11,16 12.59,15.41 13.73,14.43L14,14.71V15.5L19,20.5L20.5,19L15.5,14M9.5,14C7,14 5,12 5,9.5C5,7 7,5 9.5,5C12,5 14,7 14,9.5C14,12 12,14 9.5,14M7,9H12V10H7V9Z",
+  "mdi:magnify-plus-outline":
+    "M15.5,14L20.5,19L19,20.5L14,15.5V14.71L13.73,14.43C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.43,13.73L14.71,14H15.5M9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14M12,10H10V12H9V10H7V9H9V7H10V9H12V10Z",
+  "mdi:arrow-expand-horizontal":
+    "M9,11H15V8L19,12L15,16V13H9V16L5,12L9,8V11M2,20V4H4V20H2M20,20V4H22V20H20Z",
+  "mdi:fit-to-page-outline":
+    "M20 2H4C2.9 2 2 2.9 2 4V20C2 21.1 2.9 22 4 22H20C21.1 22 22 21.1 22 20V4C22 2.9 21.1 2 20 2M20 20H4V4H20V20M6 6H11V8H8V11H6V6M18 18H13V16H16V13H18V18M18 11H16V8H13V6H18V11M8 13V16H11V18H6V13H8Z",
+  "mdi:open-in-new":
+    "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
+});
+
+function createMdiIcon(icon, sizePx = 21) {
+  if (typeof customElements !== "undefined" && customElements.get("ha-icon")) {
+    const haIcon = document.createElement("ha-icon");
+    haIcon.setAttribute("icon", icon);
+    haIcon.setAttribute("aria-hidden", "true");
+    haIcon.style.setProperty("--mdc-icon-size", `${sizePx}px`);
+    return haIcon;
+  }
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.style.width = `${sizePx}px`;
+  svg.style.height = `${sizePx}px`;
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", MDI_FALLBACK_PATHS[icon] || MDI_FALLBACK_PATHS["mdi:eye-outline"]);
+  svg.appendChild(path);
+  return svg;
+}
+
+function createIconBtn({
+  icon,
+  label,
+  variant = "secondary",
+  size = "normal",
+  haptic = "light",
+  role = "",
+}) {
+  const btn = createEl("button", `icon-btn icon-btn-${variant}`);
+  btn.type = "button";
+  btn.dataset.size = size;
+  if (haptic) {
+    btn.dataset.haptic = haptic;
+  }
+  if (role) {
+    btn.dataset.role = role;
+  }
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  const iconPx = size === "sm" ? 17 : size === "lg" ? 22 : 21;
+  btn.appendChild(createMdiIcon(icon, iconPx));
+  return btn;
 }
 
 /**
@@ -1002,7 +1078,14 @@ class PaperTrailElement extends HTMLElement {
     this._viewerAttachment = null;
     this._viewerPurchaseId = null;
     this._viewerSignedUrl = "";
-    this._viewerZoomed = false;
+    this._viewerScale = 1;
+    this._viewerFitScale = 1;
+    this._viewerFitWidthScale = 1;
+    this._viewerMinScale = 0.05;
+    this._viewerMaxScale = 8;
+    this._viewerNatW = 0;
+    this._viewerNatH = 0;
+    this._viewerMode = "fit-all";
     this._viewerRetriedSign = false;
 
     // Lifecycle timers & observers
@@ -2310,6 +2393,13 @@ class PaperTrailElement extends HTMLElement {
           line-height: 1.28;
           word-break: break-word;
         }
+        .detail-header-pills {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
+          max-width: 100%;
+        }
         .area-sub-pill {
           display: inline-flex;
           align-items: center;
@@ -2326,6 +2416,65 @@ class PaperTrailElement extends HTMLElement {
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+        }
+        .icon-btn {
+          appearance: none;
+          width: 40px;
+          height: 40px;
+          padding: 0;
+          border-radius: 9px;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          text-decoration: none;
+          box-sizing: border-box;
+          transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+        }
+        .icon-btn[data-size="sm"] {
+          width: 32px;
+          height: 32px;
+          border-radius: 8px;
+        }
+        .icon-btn ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 1;
+          pointer-events: none;
+        }
+        .icon-btn svg {
+          fill: currentColor;
+          display: block;
+          pointer-events: none;
+        }
+        .icon-btn:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
+        .icon-btn-primary {
+          border: none;
+          background: var(--pt-primary);
+          color: var(--pt-on-primary);
+        }
+        .icon-btn-secondary {
+          border: 1px solid var(--pt-border);
+          background: var(--pt-bg);
+          color: var(--pt-text);
+        }
+        .icon-btn-secondary:hover {
+          border-color: var(--pt-primary);
+        }
+        .icon-btn-danger {
+          border: 1px solid var(--pt-danger);
+          border-color: color-mix(in srgb, var(--pt-danger) 45%, transparent);
+          background: rgba(219, 68, 55, 0.1);
+          background: color-mix(in srgb, var(--pt-danger) 12%, transparent);
+          color: var(--pt-danger);
+        }
+        .icon-btn-danger:hover {
+          background: color-mix(in srgb, var(--pt-danger) 20%, transparent);
         }
         .autosave-pill {
           display: none;
@@ -2390,6 +2539,26 @@ class PaperTrailElement extends HTMLElement {
           background: var(--pt-surface);
           flex-shrink: 0;
         }
+        .detail-footer {
+          display: grid;
+          grid-template-columns: 1fr auto 1fr;
+          align-items: center;
+          gap: 8px;
+        }
+        .detail-footer-slot {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .detail-footer-slot[data-align="start"] {
+          justify-content: flex-start;
+        }
+        .detail-footer-slot[data-align="center"] {
+          justify-content: center;
+        }
+        .detail-footer-slot[data-align="end"] {
+          justify-content: flex-end;
+        }
 
         /* Detail Modal Sections */
         .meta-grid {
@@ -2399,7 +2568,7 @@ class PaperTrailElement extends HTMLElement {
         }
         @container (min-width: 500px) {
           .meta-grid {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
           }
         }
         .meta-cell {
@@ -2458,32 +2627,71 @@ class PaperTrailElement extends HTMLElement {
         }
         .action-bar {
           display: flex;
-          align-items: center;
-          flex-wrap: wrap;
+          flex-direction: column;
+          align-items: flex-start;
           gap: 8px;
-          padding: 9px 11px;
+          padding: 10px 12px;
           border-radius: 9px;
           background: var(--pt-surface);
           border: 1px solid var(--pt-border);
+        }
+        .warranty-pills-row {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
         }
         .warranty-status-pill {
           display: inline-flex;
           align-items: center;
           gap: 5px;
-          font-size: 11px;
+          font-size: 10.5px;
           font-weight: 600;
-          padding: 3px 10px;
+          padding: 2px 9px;
           border-radius: 999px;
           border: 1px solid var(--pt-border);
           background: var(--pt-bg);
           color: var(--pt-muted);
-          margin-inline-start: auto;
           white-space: nowrap;
         }
         .warranty-status-pill[data-status="active"] {
           color: var(--pt-ok);
           border-color: color-mix(in srgb, var(--pt-ok) 45%, transparent);
           background: color-mix(in srgb, var(--pt-ok) 12%, var(--pt-bg));
+        }
+        .warranty-expiry-row {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
+          font-size: 12px;
+          color: var(--pt-text);
+        }
+        .warranty-expiry-label {
+          font-size: 10.5px;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.03em;
+          color: var(--pt-muted);
+        }
+        .warranty-expiry-date {
+          font-weight: 600;
+          color: var(--pt-text);
+        }
+        .warranty-expiry-date[data-empty="true"] {
+          color: var(--pt-muted);
+          opacity: 0.72;
+        }
+        .warranty-expiry-sub {
+          font-size: 11px;
+          font-weight: 600;
+          color: var(--pt-muted);
+        }
+        .warranty-contacts-row {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 8px;
         }
         .notes-block {
           padding: 10px 12px;
@@ -2525,7 +2733,7 @@ class PaperTrailElement extends HTMLElement {
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          flex-wrap: wrap;
+          flex-wrap: nowrap;
         }
         .attachment-info {
           display: flex;
@@ -2552,8 +2760,17 @@ class PaperTrailElement extends HTMLElement {
         .attachment-actions {
           display: flex;
           align-items: center;
-          gap: 5px;
+          gap: 6px;
           flex-wrap: wrap;
+          flex-shrink: 0;
+        }
+        .attachment-edit-footer {
+          grid-column: 1 / -1;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding-top: 2px;
         }
 
         /* Forms */
@@ -2611,6 +2828,12 @@ class PaperTrailElement extends HTMLElement {
           flex-direction: column;
           gap: 10px;
         }
+        .upload-card-actions {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
         .selected-file-pill {
           display: none;
           align-items: center;
@@ -2628,35 +2851,81 @@ class PaperTrailElement extends HTMLElement {
         }
 
         /* Document Viewer */
+        .modal-sheet.viewer-sheet {
+          max-width: 780px;
+          height: 100%;
+        }
+        .modal-body.viewer-body {
+          padding: 8px 10px;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          flex: 1;
+          min-height: 0;
+        }
         .viewer-canvas {
           flex: 1;
-          min-height: 240px;
+          min-height: 0;
+          width: 100%;
+          height: 100%;
+          box-sizing: border-box;
           background: var(--pt-surface);
           border-radius: 8px;
           border: 1px solid var(--pt-border);
           overflow: auto;
+          overscroll-behavior: contain;
           display: flex;
-          align-items: center;
-          justify-content: center;
           padding: 8px;
+          touch-action: none;
+          user-select: none;
+          -webkit-user-select: none;
+          cursor: grab;
+        }
+        .viewer-canvas[data-panning="true"] {
+          cursor: grabbing;
+        }
+        .viewer-canvas[data-pdf="true"] {
+          touch-action: auto;
+          cursor: default;
+          padding: 0;
+        }
+        .viewer-stage {
+          margin: auto;
+          flex-shrink: 0;
+          display: flex;
         }
         .viewer-img {
-          max-width: 100%;
-          max-height: 100%;
-          object-fit: contain;
-          border-radius: 4px;
-          transition: transform 0.16s ease;
-        }
-        .viewer-img[data-zoomed="true"] {
+          display: block;
           max-width: none;
           max-height: none;
-          width: 165%;
+          border-radius: 4px;
+          user-select: none;
+          -webkit-user-drag: none;
+          pointer-events: none;
+        }
+        .viewer-zoom-readout {
+          appearance: none;
+          border: 1px solid var(--pt-border);
+          background: var(--pt-bg);
+          color: var(--pt-text);
+          border-radius: 8px;
+          height: 36px;
+          min-width: 54px;
+          padding: 0 8px;
+          font-size: 11.5px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          cursor: pointer;
+        }
+        .viewer-zoom-readout:hover {
+          border-color: var(--pt-primary);
         }
         .viewer-iframe {
           width: 100%;
-          height: 360px;
+          height: 100%;
+          min-height: 320px;
           border: none;
-          border-radius: 4px;
+          border-radius: 8px;
           background: #ffffff;
         }
 
@@ -3338,7 +3607,7 @@ class PaperTrailElement extends HTMLElement {
           const tone =
             dtKey === "return_window"
               ? "return_window"
-              : dtKey === "manufacturer_warranty" || dtKey === "extended_warranty"
+              : dtKey === "extended_warranty"
               ? "warranty"
               : "other";
           items.push({
@@ -3428,7 +3697,7 @@ class PaperTrailElement extends HTMLElement {
           tone:
             dtKey === "return_window"
               ? "return_window"
-              : dtKey === "manufacturer_warranty" || dtKey === "extended_warranty"
+              : dtKey === "extended_warranty"
               ? "warranty"
               : "other",
         };
@@ -3747,15 +4016,22 @@ class PaperTrailElement extends HTMLElement {
     }
 
     // Preserve active typing / file selection inside upload or inline attachment-edit form
-    // ONLY during incoming live WS pushes (never blocking explicit user button clicks).
+    // ONLY during incoming live WS pushes while that inline subform is still open.
     if (fromBackendPush && layer.dataset.open === "true") {
       const activeEl = this.shadowRoot.activeElement;
-      const inInlineSubForm = Boolean(
-        activeEl &&
+      const inOpenUploadCard = Boolean(
+        this._uploadPanelOpen &&
+          activeEl &&
           typeof activeEl.closest === "function" &&
-          activeEl.closest('[data-role="upload-card"], [data-role="attachment-edit-form"]')
+          activeEl.closest('[data-role="upload-card"]')
       );
-      if (this._uploadBusy || inInlineSubForm) {
+      const inOpenEditForm = Boolean(
+        this._editingAttachmentId &&
+          activeEl &&
+          typeof activeEl.closest === "function" &&
+          activeEl.closest('[data-role="attachment-edit-form"]')
+      );
+      if (this._uploadBusy || inOpenUploadCard || inOpenEditForm) {
         return;
       }
     }
@@ -3770,14 +4046,20 @@ class PaperTrailElement extends HTMLElement {
     const header = createEl("div", "modal-header");
     const headerMain = createEl("div", "modal-header-main");
     headerMain.appendChild(createEl("div", "modal-title", purchase.name));
-    const areaPill = createEl(
-      "span",
-      "area-sub-pill",
-      this._resolveAreaName(purchase.area_id)
-    );
+
+    const headerPills = createEl("div", "detail-header-pills");
+    const areaName = this._resolveAreaName(purchase.area_id);
+    const areaPill = createEl("span", "area-sub-pill", areaName);
     areaPill.dataset.role = "detail-area-pill";
-    areaPill.title = `Home Assistant Area: ${this._resolveAreaName(purchase.area_id)}`;
-    headerMain.appendChild(areaPill);
+    areaPill.title = `Home Assistant Area: ${areaName}`;
+
+    const categoryLabel = CATEGORY_LABELS[purchase.category] || purchase.category || "Other";
+    const categoryPill = createEl("span", "area-sub-pill", categoryLabel);
+    categoryPill.dataset.role = "detail-category-pill";
+    categoryPill.title = `Category: ${categoryLabel}`;
+
+    headerPills.append(areaPill, categoryPill);
+    headerMain.appendChild(headerPills);
 
     const closeBtn = createEl("button", "icon-close-btn", "\u00D7");
     closeBtn.type = "button";
@@ -3788,9 +4070,8 @@ class PaperTrailElement extends HTMLElement {
 
     const body = createEl("div", "modal-body");
 
-    // 1. Structured 2x4 Metadata Grid:
-    // Row 1: Category · Retailer · Price · Purchase Date
-    // Row 2: Item (Copy) · Model # (Copy) · Serial # (Copy) · Warranty Expiration Date
+    // 1. Balanced 6-Cell Metadata Grid:
+    // Retailer · Price · Purchase Date · Item (Copy) · Model # (Copy) · Serial # (Copy)
     const metaGrid = createEl("div", "meta-grid");
     const addMetaCell = (label, value, { copyable = false, subText = "" } = {}) => {
       const hasVal =
@@ -3834,65 +4115,41 @@ class PaperTrailElement extends HTMLElement {
       metaGrid.appendChild(cell);
     };
 
-    // Row 1
-    addMetaCell("Category", CATEGORY_LABELS[purchase.category] || purchase.category);
     addMetaCell("Retailer", purchase.retailer);
     addMetaCell(
       "Price",
       formatCurrencyAmount(purchase.price, this._currency, this._hass?.locale?.language)
     );
     addMetaCell("Purchase Date", purchase.purchase_date);
-
-    // Row 2
     addMetaCell("Item", purchase.name, {
       copyable: purchase.name !== UNTITLED_PURCHASE_NAME,
     });
     addMetaCell("Model #", purchase.model_number, { copyable: true });
     addMetaCell("Serial #", purchase.serial_number, { copyable: true });
-
-    const warrantyDays = purchase.warranty_expiration_date
-      ? computeDaysUntil(purchase.warranty_expiration_date)
-      : null;
-    addMetaCell("Warranty Expires", purchase.warranty_expiration_date, {
-      subText:
-        warrantyDays !== null && purchase.status !== "archived"
-          ? formatDeadlineCountdown(warrantyDays)
-          : "",
-    });
     body.appendChild(metaGrid);
 
-    // 2. Warranty & After-Service Section (houses Active / Archived status pill)
+    // 2. Warranty & After-Service Section:
+    // Top row: Warranty Type pill + Status ("Active"/"Archived") pill right after it
+    // Second row: Warranty Expiration Date directly under the Warranty Type pill
+    // Third row: Call / Support Website contacts (when present)
     const safeTel = sanitizeTelHref(purchase.support_phone || "");
     const safeUrl = sanitizeHttpUrl(purchase.support_url || "");
     const wpLabel = purchase.warranty_provider
       ? WARRANTY_PROVIDER_LABELS[purchase.warranty_provider] || purchase.warranty_provider
       : "";
+    const isArchived = purchase.status === "archived";
 
     const actionBar = createEl("div", "action-bar");
     actionBar.dataset.role = "warranty-section";
-    actionBar.appendChild(
-      createEl(
-        "span",
-        "mini-badge",
-        wpLabel ? `Warranty: ${wpLabel}` : "Warranty"
-      )
-    );
-    if (safeTel) {
-      const callLink = createEl("a", "btn-secondary", `Call ${purchase.support_phone}`);
-      callLink.href = safeTel;
-      callLink.dataset.haptic = "light";
-      actionBar.appendChild(callLink);
-    }
-    if (safeUrl) {
-      const urlLink = createEl("a", "btn-secondary", "Support Website \u2197");
-      urlLink.href = safeUrl;
-      urlLink.target = "_blank";
-      urlLink.rel = "noopener noreferrer";
-      urlLink.dataset.haptic = "light";
-      actionBar.appendChild(urlLink);
-    }
 
-    const isArchived = purchase.status === "archived";
+    const warrantyPillsRow = createEl("div", "warranty-pills-row");
+    const warrantyTypePill = createEl(
+      "span",
+      "mini-badge",
+      wpLabel ? `Warranty: ${wpLabel}` : "Warranty"
+    );
+    warrantyTypePill.dataset.role = "warranty-type-pill";
+
     const statusPill = createEl(
       "span",
       "warranty-status-pill",
@@ -3900,7 +4157,54 @@ class PaperTrailElement extends HTMLElement {
     );
     statusPill.dataset.role = "warranty-status-pill";
     statusPill.dataset.status = isArchived ? "archived" : "active";
-    actionBar.appendChild(statusPill);
+
+    warrantyPillsRow.append(warrantyTypePill, statusPill);
+    actionBar.appendChild(warrantyPillsRow);
+
+    const warrantyDays = purchase.warranty_expiration_date
+      ? computeDaysUntil(purchase.warranty_expiration_date)
+      : null;
+    const expiryRow = createEl("div", "warranty-expiry-row");
+    expiryRow.dataset.role = "warranty-expiry";
+    expiryRow.appendChild(createEl("span", "warranty-expiry-label", "Warranty Expires"));
+    const hasExp = Boolean(
+      purchase.warranty_expiration_date &&
+        String(purchase.warranty_expiration_date).trim() !== ""
+    );
+    const expiryDateSpan = createEl(
+      "span",
+      "warranty-expiry-date",
+      hasExp ? String(purchase.warranty_expiration_date).trim() : "\u2014"
+    );
+    if (!hasExp) {
+      expiryDateSpan.dataset.empty = "true";
+    }
+    expiryRow.appendChild(expiryDateSpan);
+    if (hasExp && warrantyDays !== null && !isArchived) {
+      expiryRow.appendChild(
+        createEl("span", "warranty-expiry-sub", `\u00B7 ${formatDeadlineCountdown(warrantyDays)}`)
+      );
+    }
+    actionBar.appendChild(expiryRow);
+
+    if (safeTel || safeUrl) {
+      const contactsRow = createEl("div", "warranty-contacts-row");
+      if (safeTel) {
+        const callLink = createEl("a", "btn-secondary", `Call ${purchase.support_phone}`);
+        callLink.href = safeTel;
+        callLink.dataset.haptic = "light";
+        contactsRow.appendChild(callLink);
+      }
+      if (safeUrl) {
+        const urlLink = createEl("a", "btn-secondary", "Support Website \u2197");
+        urlLink.href = safeUrl;
+        urlLink.target = "_blank";
+        urlLink.rel = "noopener noreferrer";
+        urlLink.dataset.haptic = "light";
+        contactsRow.appendChild(urlLink);
+      }
+      actionBar.appendChild(contactsRow);
+    }
     body.appendChild(actionBar);
 
     // 3. Notes Block
@@ -3913,21 +4217,20 @@ class PaperTrailElement extends HTMLElement {
       body.appendChild(notesWrap);
     }
 
-    // 4. Attachments Section + Mobile-First Upload
+    // 4. Attachments Section + Mobile-First Upload (MDI Icons)
     const attHeader = createEl("div", "section-heading-row");
     const attachments = Array.isArray(purchase.attachments) ? purchase.attachments : [];
     attHeader.appendChild(
       createEl("div", "section-heading", `Documents & Attachments (${attachments.length})`)
     );
     if (!writeLocked) {
-      const toggleUploadBtn = createEl(
-        "button",
-        "btn-primary",
-        this._uploadPanelOpen ? "Close Upload" : "+ Add File"
-      );
-      toggleUploadBtn.type = "button";
-      toggleUploadBtn.dataset.role = "toggle-upload-btn";
-      toggleUploadBtn.dataset.haptic = "light";
+      const toggleUploadBtn = createIconBtn({
+        icon: this._uploadPanelOpen ? "mdi:close" : "mdi:file-plus-outline",
+        label: this._uploadPanelOpen ? "Close file upload" : "Add file",
+        variant: this._uploadPanelOpen ? "secondary" : "primary",
+        haptic: "light",
+        role: "toggle-upload-btn",
+      });
       toggleUploadBtn.addEventListener("click", () => {
         const opening = !this._uploadPanelOpen;
         this._uploadPanelOpen = opening;
@@ -3962,7 +4265,7 @@ class PaperTrailElement extends HTMLElement {
         createEl(
           "div",
           "meta-cell",
-          "No files attached yet. Use + Add File to capture a receipt photo or upload a PDF manual."
+          "No files attached yet. Tap the add-file icon above to capture a receipt photo or upload a PDF manual."
         )
       );
     } else {
@@ -3972,63 +4275,89 @@ class PaperTrailElement extends HTMLElement {
     }
     body.appendChild(attList);
 
-    // 5. Folder Actions Footer
-    const footer = createEl("div", "modal-footer");
-    const leftActions = createEl("div", "attachment-actions");
-    const rightActions = createEl("div", "attachment-actions");
+    // 5. Folder Actions Footer (Left-to-Right: Archive · Smaller Delete · Edit)
+    const footer = createEl("div", "modal-footer detail-footer");
+    const leftSlot = createEl("div", "detail-footer-slot");
+    leftSlot.dataset.align = "start";
+    const centerSlot = createEl("div", "detail-footer-slot");
+    centerSlot.dataset.align = "center";
+    const rightSlot = createEl("div", "detail-footer-slot");
+    rightSlot.dataset.align = "end";
 
     if (!writeLocked) {
-      const editBtn = createEl("button", "btn-secondary", "Edit Purchase");
-      editBtn.type = "button";
-      editBtn.dataset.haptic = "light";
-      editBtn.addEventListener("click", () => this._openPurchaseModal(purchase));
-
-      const nextStatus = purchase.status === "archived" ? "active" : "archived";
-      const archiveBtn = createEl(
-        "button",
-        "btn-secondary",
-        purchase.status === "archived" ? "Unarchive" : "Archive"
-      );
-      archiveBtn.type = "button";
-      archiveBtn.dataset.haptic = "heavy";
+      const nextStatus = isArchived ? "active" : "archived";
+      const archiveBtn = createIconBtn({
+        icon: isArchived
+          ? "mdi:archive-arrow-up-outline"
+          : "mdi:archive-arrow-down-outline",
+        label: isArchived ? "Unarchive purchase" : "Archive purchase",
+        variant: "secondary",
+        haptic: "heavy",
+        role: "archive-purchase-btn",
+      });
       archiveBtn.addEventListener("click", () =>
         this._handleToggleStatus(purchase.id, nextStatus)
       );
-
-      leftActions.append(editBtn, archiveBtn);
+      leftSlot.appendChild(archiveBtn);
 
       if (this._confirmDeletePurchaseId === purchase.id) {
-        const cancelDel = createEl("button", "btn-secondary", "Cancel");
-        cancelDel.type = "button";
-        cancelDel.dataset.haptic = "light";
+        const cancelDel = createIconBtn({
+          icon: "mdi:close",
+          label: "Cancel delete purchase",
+          variant: "secondary",
+          size: "sm",
+          haptic: "light",
+          role: "cancel-delete-purchase-btn",
+        });
         cancelDel.addEventListener("click", () => {
           this._confirmDeletePurchaseId = null;
           this._renderDetailModal();
         });
-        const confirmDel = createEl("button", "btn-danger", "Confirm Permanent Delete");
-        confirmDel.type = "button";
-        confirmDel.dataset.haptic = "heavy";
+        const confirmDel = createIconBtn({
+          icon: "mdi:delete-forever",
+          label: "Confirm permanent delete purchase",
+          variant: "danger",
+          size: "sm",
+          haptic: "heavy",
+          role: "confirm-delete-purchase-btn",
+        });
         confirmDel.addEventListener("click", () =>
           this._handleDeletePurchase(purchase.id)
         );
-        rightActions.append(cancelDel, confirmDel);
+        centerSlot.append(cancelDel, confirmDel);
       } else {
-        const delBtn = createEl("button", "btn-danger", "Delete Purchase");
-        delBtn.type = "button";
+        const delBtn = createIconBtn({
+          icon: "mdi:delete-outline",
+          label: "Delete purchase",
+          variant: "danger",
+          size: "sm",
+          haptic: "",
+          role: "delete-purchase-btn",
+        });
         delBtn.addEventListener("click", () => {
           this._haptic("warning");
           this._confirmDeletePurchaseId = purchase.id;
           this._renderDetailModal();
         });
-        rightActions.appendChild(delBtn);
+        centerSlot.appendChild(delBtn);
       }
+
+      const editBtn = createIconBtn({
+        icon: "mdi:pencil-outline",
+        label: "Edit purchase",
+        variant: "secondary",
+        haptic: "light",
+        role: "edit-purchase-btn",
+      });
+      editBtn.addEventListener("click", () => this._openPurchaseModal(purchase));
+      rightSlot.appendChild(editBtn);
     } else {
-      leftActions.appendChild(
+      leftSlot.appendChild(
         createEl("span", "mini-badge", "Read-only (Admin Control Lock active)")
       );
     }
 
-    footer.append(leftActions, rightActions);
+    footer.append(leftSlot, centerSlot, rightSlot);
     sheet.append(header, body, footer);
     layer.replaceChildren(sheet);
   }
@@ -4117,14 +4446,27 @@ class PaperTrailElement extends HTMLElement {
 
     grid.append(fileField, docField, dtField, expField);
 
-    const actions = createEl("div", "attachment-actions");
-    const uploadBtn = createEl(
-      "button",
-      "btn-primary",
-      this._uploadBusy ? "Uploading..." : "Upload Document"
-    );
-    uploadBtn.type = "button";
-    uploadBtn.dataset.role = "upload-submit-btn";
+    const actions = createEl("div", "upload-card-actions");
+    const cancelUploadBtn = createIconBtn({
+      icon: "mdi:close",
+      label: "Cancel file upload",
+      variant: "secondary",
+      haptic: "light",
+      role: "upload-cancel-btn",
+    });
+    cancelUploadBtn.addEventListener("click", () => {
+      this._uploadPanelOpen = false;
+      this._uploadError = "";
+      this._renderDetailModal();
+    });
+
+    const uploadBtn = createIconBtn({
+      icon: "mdi:upload",
+      label: this._uploadBusy ? "Uploading document" : "Upload document",
+      variant: "primary",
+      haptic: "",
+      role: "upload-submit-btn",
+    });
     uploadBtn.disabled = this._uploadBusy;
     uploadBtn.addEventListener("click", async () => {
       const chosen = fileInput.files && fileInput.files[0];
@@ -4150,7 +4492,6 @@ class PaperTrailElement extends HTMLElement {
 
       this._uploadBusy = true;
       uploadBtn.disabled = true;
-      uploadBtn.textContent = "Uploading...";
       this._expectHapticConfirmation("upload_attachment");
 
       try {
@@ -4172,22 +4513,12 @@ class PaperTrailElement extends HTMLElement {
         this._pendingHaptics.delete("upload_attachment");
         this._haptic("failure");
         uploadBtn.disabled = false;
-        uploadBtn.textContent = "Upload Document";
         this._uploadError = String(err?.message || err || "Upload failed.");
         this._showUploadErrorInline(box, this._uploadError);
       }
     });
 
-    const cancelUploadBtn = createEl("button", "btn-secondary", "Cancel");
-    cancelUploadBtn.type = "button";
-    cancelUploadBtn.dataset.haptic = "light";
-    cancelUploadBtn.addEventListener("click", () => {
-      this._uploadPanelOpen = false;
-      this._uploadError = "";
-      this._renderDetailModal();
-    });
-
-    actions.append(uploadBtn, cancelUploadBtn);
+    actions.append(cancelUploadBtn, uploadBtn);
     box.append(grid, actions);
     return box;
   }
@@ -4246,13 +4577,14 @@ class PaperTrailElement extends HTMLElement {
   }
 
   _buildAttachmentRowNode(purchase, att, writeLocked) {
+    const isEditingFile = this._editingAttachmentId === att.id && !writeLocked;
+    const displayName = att.original_filename || att.stored_filename || "document";
     const row = createEl("div", "attachment-row");
+    row.dataset.editing = String(isEditingFile);
     const main = createEl("div", "attachment-main");
     const info = createEl("div", "attachment-info");
 
-    info.appendChild(
-      createEl("div", "attachment-name", att.original_filename || att.stored_filename)
-    );
+    info.appendChild(createEl("div", "attachment-name", displayName));
 
     const meta = createEl("div", "attachment-meta");
     meta.appendChild(
@@ -4273,7 +4605,7 @@ class PaperTrailElement extends HTMLElement {
       chip.dataset.tone =
         dtKey === "return_window"
           ? "return_window"
-          : dtKey === "manufacturer_warranty" || dtKey === "extended_warranty"
+          : dtKey === "extended_warranty"
           ? "warranty"
           : "other";
       meta.appendChild(chip);
@@ -4281,51 +4613,67 @@ class PaperTrailElement extends HTMLElement {
     info.appendChild(meta);
 
     const actions = createEl("div", "attachment-actions");
-    const viewBtn = createEl("button", "btn-secondary", "View");
-    viewBtn.type = "button";
-    viewBtn.dataset.haptic = "light";
-    viewBtn.setAttribute("aria-label", `View ${att.original_filename || "document"}`);
-    viewBtn.addEventListener("click", () => this._openViewerModal(purchase.id, att));
-    actions.appendChild(viewBtn);
 
-    if (!writeLocked) {
-      const editMetaBtn = createEl(
-        "button",
-        "btn-secondary",
-        this._editingAttachmentId === att.id ? "Close" : "Edit"
-      );
-      editMetaBtn.type = "button";
-      editMetaBtn.dataset.haptic = "light";
-      editMetaBtn.setAttribute(
-        "aria-label",
-        `Edit metadata for ${att.original_filename || "document"}`
-      );
-      editMetaBtn.addEventListener("click", () => {
-        this._editingAttachmentId =
-          this._editingAttachmentId === att.id ? null : att.id;
-        this._renderDetailModal();
+    if (!isEditingFile) {
+      // Normal purchase view: View + Edit MDI icons only (no Delete button)
+      const viewBtn = createIconBtn({
+        icon: "mdi:eye-outline",
+        label: `View ${displayName}`,
+        variant: "secondary",
+        haptic: "light",
+        role: "attachment-view-btn",
       });
-      actions.appendChild(editMetaBtn);
+      viewBtn.addEventListener("click", () => this._openViewerModal(purchase.id, att));
+      actions.appendChild(viewBtn);
 
+      if (!writeLocked) {
+        const editMetaBtn = createIconBtn({
+          icon: "mdi:pencil-outline",
+          label: `Edit metadata for ${displayName}`,
+          variant: "secondary",
+          haptic: "light",
+          role: "attachment-edit-btn",
+        });
+        editMetaBtn.addEventListener("click", () => {
+          this._editingAttachmentId = att.id;
+          this._confirmDeleteAttachmentId = null;
+          this._renderDetailModal();
+        });
+        actions.appendChild(editMetaBtn);
+      }
+    } else {
+      // File edit view mode: Delete MDI icon in the top-right (no Close button)
       if (this._confirmDeleteAttachmentId === att.id) {
-        const cancelBtn = createEl("button", "btn-secondary", "Cancel");
-        cancelBtn.type = "button";
-        cancelBtn.dataset.haptic = "light";
+        const cancelBtn = createIconBtn({
+          icon: "mdi:close",
+          label: `Cancel deleting ${displayName}`,
+          variant: "secondary",
+          haptic: "light",
+          role: "attachment-cancel-delete-btn",
+        });
         cancelBtn.addEventListener("click", () => {
           this._confirmDeleteAttachmentId = null;
           this._renderDetailModal();
         });
-        const confirmBtn = createEl("button", "btn-danger", "Delete File");
-        confirmBtn.type = "button";
-        confirmBtn.dataset.haptic = "heavy";
+        const confirmBtn = createIconBtn({
+          icon: "mdi:delete-forever",
+          label: `Confirm delete ${displayName}`,
+          variant: "danger",
+          haptic: "heavy",
+          role: "attachment-confirm-delete-btn",
+        });
         confirmBtn.addEventListener("click", () =>
           this._handleDeleteAttachment(purchase.id, att.id)
         );
         actions.append(cancelBtn, confirmBtn);
       } else {
-        const delBtn = createEl("button", "btn-danger", "Delete");
-        delBtn.type = "button";
-        delBtn.setAttribute("aria-label", `Delete ${att.original_filename || "document"}`);
+        const delBtn = createIconBtn({
+          icon: "mdi:delete-outline",
+          label: `Delete ${displayName}`,
+          variant: "danger",
+          haptic: "",
+          role: "attachment-delete-btn",
+        });
         delBtn.addEventListener("click", () => {
           this._haptic("warning");
           this._confirmDeleteAttachmentId = att.id;
@@ -4338,7 +4686,7 @@ class PaperTrailElement extends HTMLElement {
     main.append(info, actions);
     row.appendChild(main);
 
-    if (this._editingAttachmentId === att.id && !writeLocked) {
+    if (isEditingFile) {
       row.appendChild(this._buildAttachmentEditForm(purchase.id, att));
     }
 
@@ -4346,6 +4694,7 @@ class PaperTrailElement extends HTMLElement {
   }
 
   _buildAttachmentEditForm(purchaseId, att) {
+    const displayName = att.original_filename || att.stored_filename || "document";
     const wrap = createEl("div", "form-grid");
     wrap.dataset.role = "attachment-edit-form";
 
@@ -4372,9 +4721,25 @@ class PaperTrailElement extends HTMLElement {
     expInput.setAttribute("aria-label", "Expiration Date");
     expInput.value = att.expiration_date || "";
 
-    const saveBtn = createEl("button", "btn-primary", "Save Metadata");
-    saveBtn.type = "button";
-    saveBtn.dataset.haptic = "light";
+    // Bottom bar of file edit view: View MDI icon on bottom-left, Save MDI icon on bottom-right
+    const footerRow = createEl("div", "attachment-edit-footer");
+
+    const viewBtn = createIconBtn({
+      icon: "mdi:eye-outline",
+      label: `View ${displayName}`,
+      variant: "secondary",
+      haptic: "light",
+      role: "attachment-edit-view-btn",
+    });
+    viewBtn.addEventListener("click", () => this._openViewerModal(purchaseId, att));
+
+    const saveBtn = createIconBtn({
+      icon: "mdi:content-save-outline",
+      label: `Save metadata for ${displayName}`,
+      variant: "primary",
+      haptic: "light",
+      role: "attachment-save-btn",
+    });
     saveBtn.addEventListener("click", async () => {
       if (expInput.value && !dtSelect.value) {
         this._haptic("warning");
@@ -4392,6 +4757,8 @@ class PaperTrailElement extends HTMLElement {
           op_id: makeOpId(),
         });
         this._editingAttachmentId = null;
+        this._confirmDeleteAttachmentId = null;
+        this._renderDetailModal();
         await this._refreshBackendList();
       } catch (err) {
         this._haptic("failure");
@@ -4399,7 +4766,8 @@ class PaperTrailElement extends HTMLElement {
       }
     });
 
-    wrap.append(docSelect, dtSelect, expInput, saveBtn);
+    footerRow.append(viewBtn, saveBtn);
+    wrap.append(docSelect, dtSelect, expInput, footerRow);
     return wrap;
   }
 
@@ -4409,14 +4777,21 @@ class PaperTrailElement extends HTMLElement {
     this._viewerOpen = true;
     this._viewerPurchaseId = purchaseId;
     this._viewerAttachment = att;
-    this._viewerZoomed = false;
+    this._viewerScale = 1;
+    this._viewerFitScale = 1;
+    this._viewerFitWidthScale = 1;
+    this._viewerMinScale = 0.05;
+    this._viewerMaxScale = 8;
+    this._viewerNatW = 0;
+    this._viewerNatH = 0;
+    this._viewerMode = "fit-all";
     this._viewerRetriedSign = false;
     this._viewerSignedUrl = resolveBackendPath(att.signed_url || "", this._hass);
     this._renderViewerModal();
-    await this._refreshViewerSignedUrl();
+    await this._refreshViewerSignedUrl({ forceRender: !this._viewerSignedUrl });
   }
 
-  async _refreshViewerSignedUrl() {
+  async _refreshViewerSignedUrl({ forceRender = true } = {}) {
     if (
       !this._viewerOpen ||
       !this._viewerPurchaseId ||
@@ -4433,8 +4808,17 @@ class PaperTrailElement extends HTMLElement {
       });
       const rawUrl = res?.url || res?.signed_url || "";
       if (rawUrl && this._viewerOpen) {
-        this._viewerSignedUrl = resolveBackendPath(rawUrl, this._hass);
-        this._renderViewerModal();
+        const nextUrl = resolveBackendPath(rawUrl, this._hass);
+        const hadUrl = Boolean(this._viewerSignedUrl);
+        this._viewerSignedUrl = nextUrl;
+        if (forceRender || !hadUrl) {
+          this._renderViewerModal();
+        } else {
+          const openLink = this.shadowRoot?.querySelector('[data-role="viewer-open-link"]');
+          if (openLink) {
+            openLink.href = nextUrl;
+          }
+        }
       }
     } catch (_) {
       // Keep existing signed_url fallback
@@ -4446,11 +4830,231 @@ class PaperTrailElement extends HTMLElement {
     this._viewerAttachment = null;
     this._viewerPurchaseId = null;
     this._viewerSignedUrl = "";
-    this._viewerZoomed = false;
+    this._viewerScale = 1;
+    this._viewerNatW = 0;
+    this._viewerNatH = 0;
+    this._viewerMode = "fit-all";
     const layer = this.shadowRoot?.querySelector('[data-role="viewer-modal"]');
     if (layer) {
       layer.dataset.open = "false";
       layer.replaceChildren();
+    }
+  }
+
+  _computeViewerFitScales(canvas, natW, natH) {
+    const pad = 16;
+    const availW = Math.max(80, (canvas?.clientWidth || 320) - pad);
+    const availH = Math.max(80, (canvas?.clientHeight || 360) - pad);
+    const fitWidthScale = availW / Math.max(1, natW);
+    const fitHeightScale = availH / Math.max(1, natH);
+    const fitAllScale = Math.min(fitWidthScale, fitHeightScale);
+    const minScale = Math.max(0.02, fitAllScale * 0.85);
+    const maxScale = Math.max(fitWidthScale * 5, fitAllScale * 6, 4);
+    return { fitAllScale, fitWidthScale, minScale, maxScale };
+  }
+
+  _applyViewerScale(nextScale, { anchorClientX = null, anchorClientY = null, scrollToTop = false } = {}) {
+    const layer = this.shadowRoot?.querySelector('[data-role="viewer-modal"]');
+    if (!layer || !this._viewerNatW || !this._viewerNatH) return;
+    const canvas = layer.querySelector('[data-role="viewer-canvas"]');
+    const img = layer.querySelector('[data-role="viewer-img"]');
+    const readout = layer.querySelector('[data-role="viewer-zoom-readout"]');
+    if (!canvas || !img) return;
+
+    const clamped = Math.min(
+      this._viewerMaxScale,
+      Math.max(this._viewerMinScale, Number(nextScale) || this._viewerFitScale || 1)
+    );
+    const prevScale = this._viewerScale || clamped;
+    const rect = canvas.getBoundingClientRect();
+    const focalX =
+      anchorClientX !== null && Number.isFinite(anchorClientX)
+        ? anchorClientX - rect.left
+        : canvas.clientWidth / 2;
+    const focalY =
+      anchorClientY !== null && Number.isFinite(anchorClientY)
+        ? anchorClientY - rect.top
+        : canvas.clientHeight / 2;
+
+    const contentX = canvas.scrollLeft + focalX;
+    const contentY = canvas.scrollTop + focalY;
+
+    this._viewerScale = clamped;
+    const targetW = Math.max(1, Math.round(this._viewerNatW * clamped));
+    const targetH = Math.max(1, Math.round(this._viewerNatH * clamped));
+    img.style.width = `${targetW}px`;
+    img.style.height = `${targetH}px`;
+    img.dataset.scale = clamped.toFixed(4);
+
+    if (scrollToTop) {
+      canvas.scrollTop = 0;
+      canvas.scrollLeft = Math.max(0, Math.round((canvas.scrollWidth - canvas.clientWidth) / 2));
+    } else if (prevScale > 0 && Math.abs(clamped - prevScale) > 1e-5) {
+      const ratio = clamped / prevScale;
+      canvas.scrollLeft = Math.max(0, contentX * ratio - focalX);
+      canvas.scrollTop = Math.max(0, contentY * ratio - focalY);
+    }
+
+    if (readout) {
+      const base = this._viewerFitScale > 0 ? this._viewerFitScale : 1;
+      const pct = Math.max(10, Math.round((clamped / base) * 100));
+      readout.textContent = `${pct}%`;
+    }
+  }
+
+  _bindViewerGestures(canvas, img) {
+    const activePointers = new Map();
+    let pinchPrevDist = 0;
+    let pinchPrevMid = null;
+    let lastTapTime = 0;
+    let lastTapPos = null;
+    let movedDuringPointer = false;
+
+    const getTwoPointers = () => {
+      const pts = Array.from(activePointers.values());
+      return pts.length >= 2 ? [pts[0], pts[1]] : null;
+    };
+
+    canvas.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      canvas.dataset.panning = "true";
+      if (activePointers.size === 1) {
+        movedDuringPointer = false;
+      }
+      if (typeof canvas.setPointerCapture === "function") {
+        try {
+          canvas.setPointerCapture(ev.pointerId);
+        } catch (_) {
+          // Ignore synthetic pointer events without active pointerId
+        }
+      }
+      const pair = getTwoPointers();
+      if (pair) {
+        pinchPrevDist = Math.hypot(pair[1].x - pair[0].x, pair[1].y - pair[0].y);
+        pinchPrevMid = {
+          x: (pair[0].x + pair[1].x) / 2,
+          y: (pair[0].y + pair[1].y) / 2,
+        };
+      }
+    });
+
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!activePointers.has(ev.pointerId)) return;
+      const prevPt = activePointers.get(ev.pointerId);
+      const nextPt = { x: ev.clientX, y: ev.clientY };
+      activePointers.set(ev.pointerId, nextPt);
+
+      if (activePointers.size === 1) {
+        const dx = nextPt.x - prevPt.x;
+        const dy = nextPt.y - prevPt.y;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+          movedDuringPointer = true;
+        }
+        canvas.scrollLeft -= dx;
+        canvas.scrollTop -= dy;
+        return;
+      }
+
+      const pair = getTwoPointers();
+      if (pair && this._viewerNatW > 0) {
+        const dist = Math.hypot(pair[1].x - pair[0].x, pair[1].y - pair[0].y);
+        const mid = {
+          x: (pair[0].x + pair[1].x) / 2,
+          y: (pair[0].y + pair[1].y) / 2,
+        };
+        if (pinchPrevDist > 4 && dist > 4) {
+          const nextScale = this._viewerScale * (dist / pinchPrevDist);
+          this._viewerMode = "custom";
+          this._applyViewerScale(nextScale, {
+            anchorClientX: mid.x,
+            anchorClientY: mid.y,
+          });
+        }
+        if (pinchPrevMid) {
+          canvas.scrollLeft -= mid.x - pinchPrevMid.x;
+          canvas.scrollTop -= mid.y - pinchPrevMid.y;
+        }
+        pinchPrevDist = dist;
+        pinchPrevMid = mid;
+      }
+    });
+
+    const endPointer = (ev) => {
+      const wasSingle = activePointers.size === 1;
+      activePointers.delete(ev.pointerId);
+      if (activePointers.size === 0) {
+        canvas.dataset.panning = "false";
+        pinchPrevDist = 0;
+        pinchPrevMid = null;
+        if (wasSingle && !movedDuringPointer && ev.type === "pointerup" && this._viewerNatW > 0) {
+          const now = Date.now();
+          const nearPrev =
+            lastTapPos &&
+            Math.hypot(ev.clientX - lastTapPos.x, ev.clientY - lastTapPos.y) < 28;
+          if (now - lastTapTime < 320 && nearPrev) {
+            lastTapTime = 0;
+            lastTapPos = null;
+            const atFitAll = Math.abs(this._viewerScale - this._viewerFitScale) <= this._viewerFitScale * 0.08;
+            const target = atFitAll
+              ? Math.max(this._viewerFitWidthScale, this._viewerFitScale * 2.2)
+              : this._viewerFitScale;
+            this._viewerMode = atFitAll ? "custom" : "fit-all";
+            this._applyViewerScale(target, {
+              anchorClientX: ev.clientX,
+              anchorClientY: ev.clientY,
+            });
+          } else {
+            lastTapTime = now;
+            lastTapPos = { x: ev.clientX, y: ev.clientY };
+          }
+        }
+      } else if (activePointers.size === 1) {
+        pinchPrevDist = 0;
+        pinchPrevMid = null;
+      }
+    };
+
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointercancel", endPointer);
+
+    // Wheel / trackpad pinch zoom (`Ctrl` + wheel zooms around pointer; plain wheel scrolls receipt)
+    canvas.addEventListener(
+      "wheel",
+      (ev) => {
+        if (!this._viewerNatW || (!ev.ctrlKey && !ev.metaKey)) return;
+        ev.preventDefault();
+        const factor = ev.deltaY < 0 ? 1.18 : 1 / 1.18;
+        this._viewerMode = "custom";
+        this._applyViewerScale(this._viewerScale * factor, {
+          anchorClientX: ev.clientX,
+          anchorClientY: ev.clientY,
+        });
+      },
+      { passive: false }
+    );
+
+    // Initialize exact natural receipt dimensions as soon as image decodes
+    const initFromNaturalSize = () => {
+      const natW = img.naturalWidth || 0;
+      const natH = img.naturalHeight || 0;
+      if (!natW || !natH) return;
+      this._viewerNatW = natW;
+      this._viewerNatH = natH;
+      const scales = this._computeViewerFitScales(canvas, natW, natH);
+      this._viewerFitScale = scales.fitAllScale;
+      this._viewerFitWidthScale = scales.fitWidthScale;
+      this._viewerMinScale = scales.minScale;
+      this._viewerMaxScale = scales.maxScale;
+      const startScale =
+        this._viewerMode === "fit-width" ? scales.fitWidthScale : scales.fitAllScale;
+      this._viewerScale = startScale;
+      this._applyViewerScale(startScale, { scrollToTop: true });
+    };
+
+    img.addEventListener("load", initFromNaturalSize);
+    if (img.complete && img.naturalWidth > 0) {
+      window.requestAnimationFrame(() => initFromNaturalSize());
     }
   }
 
@@ -4465,7 +5069,8 @@ class PaperTrailElement extends HTMLElement {
 
     layer.dataset.open = "true";
     const att = this._viewerAttachment;
-    const sheet = createEl("div", "modal-sheet");
+    const isPdf = att.mime_type === "application/pdf";
+    const sheet = createEl("div", "modal-sheet viewer-sheet");
     sheet.setAttribute("role", "dialog");
     sheet.setAttribute("aria-label", att.original_filename || "Document Viewer");
 
@@ -4480,58 +5085,148 @@ class PaperTrailElement extends HTMLElement {
     closeBtn.addEventListener("click", () => this._closeViewerModal());
     header.appendChild(closeBtn);
 
-    const body = createEl("div", "modal-body");
+    const body = createEl("div", "modal-body viewer-body");
     const canvas = createEl("div", "viewer-canvas");
+    canvas.dataset.role = "viewer-canvas";
+    canvas.dataset.pdf = String(isPdf);
 
     if (!this._viewerSignedUrl) {
-      canvas.appendChild(createEl("span", "", "Generating signed document link..."));
-    } else if (att.mime_type === "application/pdf") {
+      const stage = createEl("div", "viewer-stage");
+      stage.appendChild(createEl("span", "", "Generating signed document link..."));
+      canvas.appendChild(stage);
+    } else if (isPdf) {
       const iframe = createEl("iframe", "viewer-iframe");
       iframe.src = this._viewerSignedUrl;
       iframe.title = att.original_filename || "PDF Document";
       iframe.setAttribute("sandbox", "allow-same-origin");
       canvas.appendChild(iframe);
     } else {
+      const stage = createEl("div", "viewer-stage");
       const img = createEl("img", "viewer-img");
+      img.dataset.role = "viewer-img";
+      img.draggable = false;
       img.src = this._viewerSignedUrl;
       img.alt = att.original_filename || "Attachment preview";
-      img.dataset.zoomed = String(this._viewerZoomed);
       img.addEventListener("error", () => {
         if (!this._viewerRetriedSign) {
           this._viewerRetriedSign = true;
-          this._refreshViewerSignedUrl();
+          this._refreshViewerSignedUrl({ forceRender: true });
         }
       });
-      canvas.appendChild(img);
+      stage.appendChild(img);
+      canvas.appendChild(stage);
+      this._bindViewerGestures(canvas, img);
     }
     body.appendChild(canvas);
 
     const footer = createEl("div", "modal-footer");
     const left = createEl("div", "attachment-actions");
-    if (att.mime_type !== "application/pdf") {
-      const zoomBtn = createEl(
-        "button",
-        "btn-secondary",
-        this._viewerZoomed ? "Fit to Frame" : "Zoom 1.6x"
-      );
-      zoomBtn.type = "button";
-      zoomBtn.dataset.haptic = "light";
-      zoomBtn.addEventListener("click", () => {
-        this._viewerZoomed = !this._viewerZoomed;
-        this._renderViewerModal();
+    if (!isPdf) {
+      const zoomOutBtn = createIconBtn({
+        icon: "mdi:magnify-minus-outline",
+        label: "Zoom out",
+        variant: "secondary",
+        size: "sm",
+        haptic: "light",
+        role: "viewer-zoom-out",
       });
-      left.appendChild(zoomBtn);
+      zoomOutBtn.addEventListener("click", () => {
+        if (!this._viewerNatW) return;
+        this._viewerMode = "custom";
+        this._applyViewerScale(this._viewerScale / 1.35);
+      });
+
+      const zoomReadout = createEl("button", "viewer-zoom-readout", "100%");
+      zoomReadout.type = "button";
+      zoomReadout.dataset.role = "viewer-zoom-readout";
+      zoomReadout.dataset.haptic = "light";
+      zoomReadout.setAttribute("aria-label", "Reset zoom to fit entire document");
+      zoomReadout.title = "Fit entire document";
+      zoomReadout.addEventListener("click", () => {
+        if (!this._viewerNatW) return;
+        const scales = this._computeViewerFitScales(
+          canvas,
+          this._viewerNatW,
+          this._viewerNatH
+        );
+        this._viewerFitScale = scales.fitAllScale;
+        this._viewerFitWidthScale = scales.fitWidthScale;
+        this._viewerMode = "fit-all";
+        this._applyViewerScale(scales.fitAllScale, { scrollToTop: true });
+      });
+
+      const zoomInBtn = createIconBtn({
+        icon: "mdi:magnify-plus-outline",
+        label: "Zoom in",
+        variant: "secondary",
+        size: "sm",
+        haptic: "light",
+        role: "viewer-zoom-in",
+      });
+      zoomInBtn.addEventListener("click", () => {
+        if (!this._viewerNatW) return;
+        this._viewerMode = "custom";
+        this._applyViewerScale(this._viewerScale * 1.35);
+      });
+
+      const fitWidthBtn = createIconBtn({
+        icon: "mdi:arrow-expand-horizontal",
+        label: "Fit receipt width",
+        variant: "secondary",
+        size: "sm",
+        haptic: "light",
+        role: "viewer-fit-width",
+      });
+      fitWidthBtn.addEventListener("click", () => {
+        if (!this._viewerNatW) return;
+        const scales = this._computeViewerFitScales(
+          canvas,
+          this._viewerNatW,
+          this._viewerNatH
+        );
+        this._viewerFitScale = scales.fitAllScale;
+        this._viewerFitWidthScale = scales.fitWidthScale;
+        this._viewerMode = "fit-width";
+        this._applyViewerScale(scales.fitWidthScale, { scrollToTop: true });
+      });
+
+      const fitPageBtn = createIconBtn({
+        icon: "mdi:fit-to-page-outline",
+        label: "Fit entire document",
+        variant: "secondary",
+        size: "sm",
+        haptic: "light",
+        role: "viewer-fit-page",
+      });
+      fitPageBtn.addEventListener("click", () => {
+        if (!this._viewerNatW) return;
+        const scales = this._computeViewerFitScales(
+          canvas,
+          this._viewerNatW,
+          this._viewerNatH
+        );
+        this._viewerFitScale = scales.fitAllScale;
+        this._viewerFitWidthScale = scales.fitWidthScale;
+        this._viewerMode = "fit-all";
+        this._applyViewerScale(scales.fitAllScale, { scrollToTop: true });
+      });
+
+      left.append(zoomOutBtn, zoomReadout, zoomInBtn, fitWidthBtn, fitPageBtn);
     } else {
       left.appendChild(createEl("span", "mini-badge", "Signed inline PDF"));
     }
 
     const right = createEl("div", "attachment-actions");
     if (this._viewerSignedUrl) {
-      const openLink = createEl("a", "btn-primary", "Open / Download \u2197");
+      const openLink = createEl("a", "icon-btn icon-btn-primary");
+      openLink.dataset.role = "viewer-open-link";
       openLink.href = this._viewerSignedUrl;
       openLink.target = "_blank";
       openLink.rel = "noopener noreferrer";
       openLink.dataset.haptic = "light";
+      openLink.setAttribute("aria-label", "Open or download document");
+      openLink.title = "Open or download document";
+      openLink.appendChild(createMdiIcon("mdi:open-in-new", 21));
       right.appendChild(openLink);
     }
 
@@ -4941,8 +5636,8 @@ class PaperTrailElement extends HTMLElement {
       return wrap;
     };
 
-    const makeSelectField = ({ key, label, options }) => {
-      const wrap = createEl("div", "form-field");
+    const makeSelectField = ({ key, label, options, full = false }) => {
+      const wrap = createEl("div", full ? "form-field full" : "form-field");
       const lbl = createEl("label", "form-label", label);
       lbl.setAttribute("for", `pt-form-${key}`);
       const sel = createEl("select", "form-select");
@@ -4976,9 +5671,10 @@ class PaperTrailElement extends HTMLElement {
 
     // Flow:
     // 1) Category, Retailer, Price, Purchase Date
-    // 2) Item, Model #, Serial #, Warranty Expiration Date
-    // 3) Area, Warranty Provider, After-Service Phone, Support Website URL
-    // 4) Notes
+    // 2) Item (full width)
+    // 3) Model #, Serial #, Warranty Expiration Date, Warranty Provider, After-Service Phone, Support Website URL
+    // 4) Home Assistant Area (full width, directly above Notes)
+    // 5) Notes
     grid.append(
       makeSelectField({
         key: "category",
@@ -5028,11 +5724,6 @@ class PaperTrailElement extends HTMLElement {
         type: "date",
       }),
       makeSelectField({
-        key: "area_id",
-        label: "Home Assistant Area",
-        options: areaOptions,
-      }),
-      makeSelectField({
         key: "warranty_provider",
         label: "Warranty Provider",
         options: WARRANTY_PROVIDER_OPTIONS,
@@ -5048,6 +5739,12 @@ class PaperTrailElement extends HTMLElement {
         label: "Support Website URL",
         type: "url",
         placeholder: "https://support.example.com",
+      }),
+      makeSelectField({
+        key: "area_id",
+        label: "Home Assistant Area",
+        options: areaOptions,
+        full: true,
       })
     );
 
@@ -5236,6 +5933,10 @@ class PaperTrailElement extends HTMLElement {
         op_id: makeOpId(),
       });
       this._confirmDeleteAttachmentId = null;
+      if (this._editingAttachmentId === attachmentId) {
+        this._editingAttachmentId = null;
+      }
+      this._renderDetailModal();
       this._showNotice("Deleted attachment file", "success");
       await this._refreshBackendList();
     } catch (err) {

@@ -4,6 +4,18 @@ All notable changes to **Paper Trail** (`paper-trail` / `custom_components/paper
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-16
+
+### Added
+- **Built-in `<ha-icon>` MDI Controls**: Replaced text action labels across Purchase Detail, Attachment cards, File Edit mode, and the Receipt Viewer with native Home Assistant `<ha-icon>` Material Design Icons (with inline SVG fallbacks for offline/sandbox rendering).
+- **Unclipped Pan & Two-Finger Pinch-to-Zoom Receipt Viewer**: Added full unclipped tall-receipt panning, two-finger pinch-to-zoom, and 1-tap `Fit Entire Document`, `Fit Receipt Width`, and `Zoom In/Out` controls (up to `5×` width).
+
+### Changed
+- **Refined Purchase Detail & Dialog Layout**: Positioned compact Home Assistant Area and Category pills side by side under the title, organized metadata into a balanced 6-cell grid (`Retailer`, `Price`, `Purchase Date`, `Item`, `Model #`, `Serial #` with 1-tap Copy), stacked the Warranty & After-Service card (`Warranty: <Provider>` + `Active`/`Archived` pill + `Warranty Expires` countdown), streamlined attachment file-edit controls (top-right Delete, bottom-left View, bottom-right Save-and-close), added a bottom `Archive` · `Delete` · `Edit` MDI footer bar, and moved the `Home Assistant Area` dropdown directly above `Notes` in Add/Edit dialogs.
+
+### Removed
+- **Deprecated Attachment `manufacturer_warranty` Deadline Type**: Removed `manufacturer_warranty` from attachment `date_type` options (`return_window`, `extended_warranty`, and `other` remain; purchase-level `warranty_expiration_date` now exclusively tracks manufacturer warranties).
+
 ## [1.0.1] - 2026-12-15
 
 ### Added

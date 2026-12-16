@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "paper_trail"
-VERSION: Final = "1.0.1"
+VERSION: Final = "1.0.2"
 CARD_SLUG: Final = "paper-trail"
 CARD_ALIAS_SLUG: Final = "paper-trail-card"
 INTEGRATION_TITLE: Final = "Paper Trail"
@@ -69,14 +69,12 @@ DOC_TYPE_LABELS: Final[dict[str, str]] = {
 
 DATE_TYPES: Final[tuple[str, ...]] = (
     "return_window",
-    "manufacturer_warranty",
     "extended_warranty",
     "other",
 )
 
 DATE_TYPE_LABELS: Final[dict[str, str]] = {
     "return_window": "Return Window",
-    "manufacturer_warranty": "Manufacturer Warranty",
     "extended_warranty": "Extended Warranty",
     "other": "Other",
 }
