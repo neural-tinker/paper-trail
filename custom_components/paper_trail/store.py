@@ -388,6 +388,9 @@ class PaperTrailStore:
             if isinstance(stored, dict):
                 settings = dict(DEFAULT_GLOBAL_SETTINGS)
                 if isinstance(stored.get("global_settings"), dict):
+                    settings["admin_lock"] = bool(
+                        stored["global_settings"].get("admin_lock", True)
+                    )
                     settings["admin_control_only"] = bool(
                         stored["global_settings"].get("admin_control_only", False)
                     )
@@ -932,11 +935,20 @@ class PaperTrailStore:
             if action == "update_global_settings":
                 if not is_admin:
                     raise Unauthorized
+                if "admin_lock" in payload:
+                    self._data["global_settings"]["admin_lock"] = bool(
+                        payload["admin_lock"]
+                    )
                 if "admin_control_only" in payload:
                     self._data["global_settings"]["admin_control_only"] = bool(
                         payload["admin_control_only"]
                     )
             elif action == "update_card_settings":
+                if (
+                    self._data["global_settings"].get("admin_lock", True)
+                    or self._data["global_settings"].get("admin_control_only", False)
+                ) and not is_admin:
+                    raise Unauthorized
                 self._check_write_access(user)
                 card_type = _sanitize_slot_id(
                     payload.get("card_type") or CARD_SLUG, CARD_SLUG

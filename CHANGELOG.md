@@ -4,6 +4,16 @@ All notable changes to **Paper Trail** (`paper-trail` / `custom_components/paper
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-16
+
+### Added
+- **Top-of-Drawer Admin Lock (`admin_lock: true` default)**: Added an HA-Admin-only Admin Lock toggle at the top of `<paper-trail-editor>` and the Live Settings Drawer (synced via `.storage/paper_trail` `global_settings`). When enabled, HA Admins retain full Settings Drawer access while non-admin users have the Settings Gear and Card Settings hidden and server-side `update_card_settings` mutations blocked (`Unauthorized`).
+- **Companion-Safe PDF Download Sheet & Signed `?download=1` URLs**: Added per-caller `signed_download_url` (`Content-Disposition: attachment`) support to `/api/paper_trail/files/{purchase_id}/{attachment_id}`, upload responses, and `paper_trail/sign_file_url`, paired with a compact Download-only dialog (`mdi:download`) for PDF attachments so PDFs download reliably in desktop browsers and the Home Assistant Companion App WebView.
+
+### Changed
+- **Native MDI Modal Footers & Purchase Detail Action Hierarchy**: Replaced text Cancel/Save buttons in Add/Edit Purchase modals with built-in `<ha-icon>` MDI buttons (`mdi:close` + primary `mdi:content-save-outline`), and styled the Purchase Detail bottom `Archive` and `Edit` buttons in primary blue around a compact center `Delete` icon button.
+- **Refined Warranty & After-Service Card**: Right-aligned the `Active` / `Archived` status pill alongside `Warranty: <Provider>`, paired the `mdi:phone-outline` phone link with a right-aligned `mdi:web` Support Website icon button, and centered the `Warranty Expires` countdown row.
+
 ## [1.0.2] - 2026-12-16
 
 ### Added

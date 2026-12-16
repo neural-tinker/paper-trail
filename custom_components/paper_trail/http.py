@@ -50,9 +50,12 @@ def async_sign_attachment_url(
     *,
     ttl_seconds: int = DEFAULT_SIGNED_URL_TTL_SECONDS,
     refresh_token_id: str | None = None,
+    download: bool = False,
 ) -> str:
     """Issue a short-lived per-caller `async_sign_path` URL for an attachment."""
     path = canonical_file_path(purchase_id, attachment_id)
+    if download:
+        path = f"{path}?download=1"
     safe_ttl = max(60, min(3600, int(ttl_seconds or DEFAULT_SIGNED_URL_TTL_SECONDS)))
     return async_sign_path(
         hass,
@@ -69,18 +72,27 @@ def async_sign_purchase_attachments(
     ttl_seconds: int = DEFAULT_SIGNED_URL_TTL_SECONDS,
     refresh_token_id: str | None = None,
 ) -> dict[str, Any]:
-    """Return a copy of `purchase` with `signed_url` populated on every attachment."""
+    """Return a copy of `purchase` with `signed_url` and `signed_download_url` populated on every attachment."""
     signed_rec = copy.deepcopy(purchase)
     pid = str(signed_rec.get("id") or "")
     for att in signed_rec.get("attachments") or []:
         if not isinstance(att, dict) or not att.get("id"):
             continue
+        aid = str(att["id"])
         att["signed_url"] = async_sign_attachment_url(
             hass,
             pid,
-            str(att["id"]),
+            aid,
             ttl_seconds=ttl_seconds,
             refresh_token_id=refresh_token_id,
+        )
+        att["signed_download_url"] = async_sign_attachment_url(
+            hass,
+            pid,
+            aid,
+            ttl_seconds=ttl_seconds,
+            refresh_token_id=refresh_token_id,
+            download=True,
         )
     return signed_rec
 
@@ -208,11 +220,25 @@ class PaperTrailUploadView(HomeAssistantView):
             ttl_seconds=ttl_seconds,
             refresh_token_id=refresh_token_id,
         )
-        return self.json({**attachment, "signed_url": signed_url})
+        signed_download_url = async_sign_attachment_url(
+            hass,
+            purchase_id,
+            attachment["id"],
+            ttl_seconds=ttl_seconds,
+            refresh_token_id=refresh_token_id,
+            download=True,
+        )
+        return self.json(
+            {
+                **attachment,
+                "signed_url": signed_url,
+                "signed_download_url": signed_download_url,
+            }
+        )
 
 
 class PaperTrailFileServeView(HomeAssistantView):
-    """Authenticated view serving purchase attachments inline via header auth or `async_sign_path`."""
+    """Authenticated view serving purchase attachments inline or as download via `async_sign_path`."""
 
     url = FILE_SERVE_API_URL
     name = "api:paper_trail:files:serve"
@@ -224,7 +250,7 @@ class PaperTrailFileServeView(HomeAssistantView):
         purchase_id: str,
         attachment_id: str,
     ) -> web.StreamResponse:
-        """Serve `/api/paper_trail/files/{purchase_id}/{attachment_id}` with inline disposition."""
+        """Serve `/api/paper_trail/files/{purchase_id}/{attachment_id}` with inline or attachment disposition."""
         try:
             clean_pid = validate_uuid(purchase_id, "purchase_id")
             clean_aid = validate_uuid(attachment_id, "attachment_id")
@@ -263,13 +289,19 @@ class PaperTrailFileServeView(HomeAssistantView):
                 CONF_SIGNED_URL_TTL_SECONDS, DEFAULT_SIGNED_URL_TTL_SECONDS
             )
         )
+        force_download = str(request.query.get("download") or "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        disp_type = "attachment" if force_download else "inline"
 
         return web.FileResponse(
             target_file,
             headers={
                 hdrs.CACHE_CONTROL: f"private, max-age={ttl_seconds}",
                 hdrs.CONTENT_TYPE: mime_type,
-                hdrs.CONTENT_DISPOSITION: f'inline; filename="{safe_disp_name}"',
+                hdrs.CONTENT_DISPOSITION: f'{disp_type}; filename="{safe_disp_name}"',
                 "X-Content-Type-Options": "nosniff",
             },
         )

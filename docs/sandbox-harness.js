@@ -64,6 +64,32 @@ function makeOfflineDocSvgDataUri({ title, badge, lines, accent = "#03a9f4" }) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+function makeOfflineSamplePdfDataUri() {
+  const pdf = [
+    "%PDF-1.4",
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj",
+    "4 0 obj << /Length 84 >> stream",
+    "BT /F1 18 Tf 54 720 Td (Carrier Infinity Heat Pump Owner Manual - Offline Demo PDF) Tj ET",
+    "endstream endobj",
+    "5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj",
+    "xref",
+    "0 6",
+    "0000000000 65535 f ",
+    "0000000009 00000 n ",
+    "0000000058 00000 n ",
+    "0000000115 00000 n ",
+    "0000000241 00000 n ",
+    "0000000375 00000 n ",
+    "trailer << /Size 6 /Root 1 0 R >>",
+    "startxref",
+    "445",
+    "%%EOF",
+  ].join("\n");
+  return `data:application/pdf;base64,${btoa(pdf)}`;
+}
+
 /* -------------------------------------------------------------------------- */
 /* 1. Lightweight Home Assistant Element Shims                                */
 /* -------------------------------------------------------------------------- */
@@ -194,17 +220,7 @@ function buildSeedPurchases() {
     ],
     [
       `${p3}/${a4}`,
-      makeOfflineDocSvgDataUri({
-        title: "Carrier Infinity Heat Pump Manual",
-        badge: "OWNER'S MANUAL",
-        accent: "#03a9f4",
-        lines: [
-          "Model: 25VNA836A003   Serial: 1825E09412",
-          "Filter Size: 20x25x4 MERV 13",
-          `Registered Parts Warranty Until: ${hvacWarrantyExp}`,
-          "Installer: Summit Climate Co",
-        ],
-      }),
+      makeOfflineSamplePdfDataUri(),
     ],
     [
       `${p4}/${a5}`,
@@ -310,8 +326,8 @@ function buildSeedPurchases() {
       attachments: [
         {
           id: a4,
-          original_filename: "carrier-infinity-manual.png",
-          mime_type: "image/svg+xml",
+          original_filename: "carrier-infinity-manual.pdf",
+          mime_type: "application/pdf",
           size_bytes: 310400,
           doc_type: "manual",
           date_type: null,
@@ -391,7 +407,7 @@ class MockPaperTrailBackend {
       max_image_dimension: 2000,
       signed_url_ttl_seconds: 300,
     };
-    this.global_settings = { admin_control_only: false };
+    this.global_settings = { admin_lock: true, admin_control_only: false };
     this.card_settings = {};
     this.purchases = seed.purchases;
     this.fileStore = seed.fileStore;
@@ -418,9 +434,11 @@ class MockPaperTrailBackend {
     const clone = deepClone(purchase);
     clone.attachments = (clone.attachments || []).map((att) => {
       const key = `${clone.id}/${att.id}`;
+      const signed = this.fileStore.get(key) || "";
       return {
         ...att,
-        signed_url: this.fileStore.get(key) || "",
+        signed_url: signed,
+        signed_download_url: signed,
       };
     });
     return clone;
@@ -535,9 +553,11 @@ class MockPaperTrailBackend {
       att.expiration_date = msg.expiration_date || null;
       this.revision += 1;
       this._broadcast();
+      const signedUrl = this.fileStore.get(`${p.id}/${att.id}`) || "";
       return {
         ...deepClone(att),
-        signed_url: this.fileStore.get(`${p.id}/${att.id}`) || "",
+        signed_url: signedUrl,
+        signed_download_url: signedUrl,
       };
     }
     if (type === "paper_trail/delete_attachment") {
@@ -560,6 +580,8 @@ class MockPaperTrailBackend {
       return {
         url,
         signed_url: url,
+        download_url: url,
+        signed_download_url: url,
         ttl_seconds: this.options.signed_url_ttl_seconds,
         mime_type: att.mime_type,
         original_filename: att.original_filename,
@@ -569,7 +591,10 @@ class MockPaperTrailBackend {
       const action = String(msg.action || "");
       const payload = msg.payload || {};
       if (action === "update_global_settings") {
-        if (!user?.is_admin) throw new Error("Only Home Assistant Admins can change Admin Control Lock.");
+        if (!user?.is_admin) throw new Error("Only Home Assistant Admins can change Admin Lock settings.");
+        if (typeof payload.admin_lock === "boolean") {
+          this.global_settings.admin_lock = payload.admin_lock;
+        }
         if (typeof payload.admin_control_only === "boolean") {
           this.global_settings.admin_control_only = payload.admin_control_only;
         }
@@ -578,6 +603,11 @@ class MockPaperTrailBackend {
         return { state: this.getSnapshot(), meta: { action } };
       }
       if (action === "update_card_settings") {
+        if ((this.global_settings.admin_lock || this.global_settings.admin_control_only) && !user?.is_admin) {
+          const err = new Error("Admin Lock is enabled. Switch to Alex (Admin) to modify card settings.");
+          err.code = "unauthorized";
+          throw err;
+        }
         const slot = String(payload.card_id || "default");
         this.card_settings[slot] = deepClone(payload.config || {});
         this.revision += 1;
@@ -631,7 +661,7 @@ class MockPaperTrailBackend {
 
     return new Response(
       JSON.stringify({
-        attachment: { ...deepClone(att), signed_url: dataUri },
+        attachment: { ...deepClone(att), signed_url: dataUri, signed_download_url: dataUri },
         purchase_id: purchase.id,
       }),
       { status: 201, headers: { "Content-Type": "application/json" } }

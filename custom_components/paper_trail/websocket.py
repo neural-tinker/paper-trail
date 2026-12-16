@@ -349,6 +349,14 @@ async def ws_update_attachment(
         ttl_seconds=ttl,
         refresh_token_id=connection.refresh_token_id,
     )
+    signed_att["signed_download_url"] = async_sign_attachment_url(
+        hass,
+        msg["purchase_id"],
+        signed_att["id"],
+        ttl_seconds=ttl,
+        refresh_token_id=connection.refresh_token_id,
+        download=True,
+    )
     connection.send_result(msg["id"], signed_att)
 
 
@@ -412,6 +420,7 @@ async def ws_delete_attachment(
         vol.Required("type"): "paper_trail/sign_file_url",
         vol.Required("purchase_id"): str,
         vol.Required("attachment_id"): str,
+        vol.Optional("download", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -420,7 +429,7 @@ async def ws_sign_file_url(
     connection: ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Return a freshly signed URL (`async_sign_path`) for an attachment."""
+    """Return freshly signed inline and download URLs (`async_sign_path`) for an attachment."""
     store = get_store(hass)
     if store is None:
         connection.send_error(
@@ -451,18 +460,29 @@ async def ws_sign_file_url(
             CONF_SIGNED_URL_TTL_SECONDS, DEFAULT_SIGNED_URL_TTL_SECONDS
         )
     )
-    url = async_sign_attachment_url(
+    inline_url = async_sign_attachment_url(
         hass,
         msg["purchase_id"],
         attachment["id"],
         ttl_seconds=ttl,
         refresh_token_id=connection.refresh_token_id,
     )
+    download_url = async_sign_attachment_url(
+        hass,
+        msg["purchase_id"],
+        attachment["id"],
+        ttl_seconds=ttl,
+        refresh_token_id=connection.refresh_token_id,
+        download=True,
+    )
+    primary_url = download_url if bool(msg.get("download")) else inline_url
     connection.send_result(
         msg["id"],
         {
-            "url": url,
-            "signed_url": url,
+            "url": primary_url,
+            "signed_url": inline_url,
+            "download_url": download_url,
+            "signed_download_url": download_url,
             "ttl_seconds": ttl,
             "mime_type": attachment["mime_type"],
             "original_filename": attachment["original_filename"],

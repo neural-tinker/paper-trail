@@ -1,6 +1,6 @@
 /*!
  * Paper Trail (paper-trail)
- * @version 1.0.2
+ * @version 1.0.3
  * @author neural-tinker
  * @license MIT
  * Copyright (c) 2026 neural-tinker
@@ -12,7 +12,7 @@ const EDITOR_TAG = `${CARD_TAG}-editor`;
 const ALIAS_CARD_TAG = "paper-trail-card";
 const ALIAS_EDITOR_TAG = `${ALIAS_CARD_TAG}-editor`;
 const CARD_TITLE = "Paper Trail";
-const CARD_VERSION = "1.0.2";
+const CARD_VERSION = "1.0.3";
 const CARD_DESCRIPTION =
   "Digital purchase file cabinet for household receipts, manuals, warranties, and after-service lookup.";
 const CARD_PREFIX = "paper_trail";
@@ -27,6 +27,7 @@ const INLINE_ASSETS = Object.freeze({});
 const DEFAULT_CONFIG = Object.freeze({
   type: `custom:${CARD_TAG}`,
   card_id: null,
+  admin_lock: true,
   title: "Paper Trail",
   show_header: true,
   default_grouping: "area",
@@ -163,6 +164,15 @@ const EDITOR_SCHEMA = Object.freeze([
   },
 ]);
 
+const USER_SPECIFIC_KEYS = Object.freeze(
+  new Set(
+    EDITOR_SCHEMA.filter((field) => field && field.scope === "user" && field.key).map(
+      (field) => field.key
+    )
+  )
+);
+const HAS_USER_SPECIFIC_SETTINGS = USER_SPECIFIC_KEYS.size > 0;
+
 /* -------------------------------------------------------------------------- */
 /* Utility Helpers                                                            */
 /* -------------------------------------------------------------------------- */
@@ -187,6 +197,10 @@ function generateUniqueCardId() {
 
 function getStorageKey(cardId) {
   return `${STORAGE_PREFIX}_${cardId || "default"}`;
+}
+
+function getAdminLockStorageKey(cardId) {
+  return `${STORAGE_PREFIX}_lock_${cardId || "default"}`;
 }
 
 function normalizeCardType(rawType, fallbackTag = CARD_TAG) {
@@ -273,8 +287,73 @@ function clearLocalConfigOverride(cardId) {
   }
 }
 
+function readLocalAdminLockOverride(cardId, expectedBaseSig = null) {
+  try {
+    const key = getAdminLockStorageKey(cardId);
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || typeof parsed.admin_lock !== "boolean") {
+      return null;
+    }
+    if (
+      expectedBaseSig &&
+      typeof parsed.base_sig === "string" &&
+      parsed.base_sig.length > 0 &&
+      parsed.base_sig !== expectedBaseSig
+    ) {
+      window.localStorage.removeItem(key);
+      return null;
+    }
+    return {
+      base_sig: typeof parsed.base_sig === "string" ? parsed.base_sig : "",
+      updated_at: Number(parsed.updated_at) || 0,
+      admin_lock: Boolean(parsed.admin_lock),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeLocalAdminLockOverride(cardId, adminLock, baseSig = "", updatedAt = Date.now()) {
+  const envelope = {
+    base_sig: baseSig || "",
+    updated_at: Number(updatedAt) || Date.now(),
+    admin_lock: Boolean(adminLock),
+  };
+  try {
+    window.localStorage.setItem(getAdminLockStorageKey(cardId), JSON.stringify(envelope));
+  } catch (_) {
+    // Ignore private-browsing quota restrictions
+  }
+  return envelope;
+}
+
+function clearLocalAdminLockOverride(cardId) {
+  try {
+    window.localStorage.removeItem(getAdminLockStorageKey(cardId));
+  } catch (_) {
+    // Ignore storage errors
+  }
+}
+
+function sanitizeOverrideForCaller(candidateConfig, isLocked, isAdmin) {
+  if (!candidateConfig || typeof candidateConfig !== "object") return {};
+  if (isAdmin || !isLocked) {
+    return deepClone(candidateConfig);
+  }
+  const filtered = {};
+  for (const key of USER_SPECIFIC_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(candidateConfig, key)) {
+      filtered[key] = deepClone(candidateConfig[key]);
+    }
+  }
+  return filtered;
+}
+
 function clearUserConfigOverride(hass, cardId) {
   clearLocalConfigOverride(cardId);
+  clearLocalAdminLockOverride(cardId);
   if (hass && typeof hass.callWS === "function") {
     Promise.resolve(
       hass.callWS({
@@ -372,6 +451,12 @@ function createEl(tag, className = "", text = null) {
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const MDI_FALLBACK_PATHS = Object.freeze({
+  "mdi:cog":
+    "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z",
+  "mdi:shield-lock-outline":
+    "M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,3.18L19,6.3V11.22C19,15.54 16.05,19.69 12,20.93C7.95,19.69 5,15.54 5,11.22V6.3L12,3.18M12,7C10.6,7 9.5,8.1 9.5,9.5V11C8.9,11 8.5,11.4 8.5,12V15.5C8.5,16.1 8.9,16.5 9.5,16.5H14.5C15.1,16.5 15.5,16.1 15.5,15.5V12C15.5,11.4 15.1,11 14.5,11V9.5C14.5,8.1 13.4,7 12,7M12,8.2C12.8,8.2 13.3,8.7 13.3,9.5V11H10.7V9.5C10.7,8.7 11.2,8.2 12,8.2Z",
+  "mdi:restore":
+    "M13,3A9,9 0 0,0 4,12H1L4.89,15.89L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3Z",
   "mdi:file-plus-outline":
     "M14 2H6C4.89 2 4 2.89 4 4V20C4 21.11 4.89 22 6 22H13.81C13.28 21.09 13 20.05 13 19C13 18.67 13.03 18.33 13.08 18H6V4H13V9H18V13.08C18.33 13.03 18.67 13 19 13C19.34 13 19.67 13.03 20 13.08V8L14 2M18 15V18H15V20H18V23H20V20H23V18H20V15H18Z",
   "mdi:close":
@@ -388,6 +473,14 @@ const MDI_FALLBACK_PATHS = Object.freeze({
     "M17 3H5C3.89 3 3 3.9 3 5V19C3 20.1 3.89 21 5 21H19C20.1 21 21 20.1 21 19V7L17 3M19 19H5V5H16.17L19 7.83V19M12 12C10.34 12 9 13.34 9 15S10.34 18 12 18 15 16.66 15 15 13.66 12 12 12M6 6H15V10H6V6Z",
   "mdi:upload":
     "M9,16V10H5L12,3L19,10H15V16H9M5,20V18H19V20H5Z",
+  "mdi:download":
+    "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z",
+  "mdi:file-pdf-box":
+    "M19,3H5C3.89,3 3,3.89 3,5V19C3,20.11 3.89,21 5,21H19C20.11,21 21,20.11 21,19V5C21,3.89 20.11,3 19,3M9.5,11.5C9.5,12.33 8.83,13 8,13H7V15H5.5V9H8C8.83,9 9.5,9.67 9.5,10.5V11.5M14.5,13.5C14.5,14.33 13.83,15 13,15H10.5V9H13C13.83,9 14.5,9.67 14.5,10.5V13.5M18.5,10.5H17V11.5H18.5V13H17V15H15.5V9H18.5V10.5M12,10.5V13.5H13V10.5H12M7,10.5V11.5H8V10.5H7Z",
+  "mdi:phone-outline":
+    "M20,15.5C18.8,15.5 17.5,15.3 16.4,14.9C16.3,14.9 16.2,14.9 16.1,14.9C15.8,14.9 15.6,15 15.4,15.2L13.2,17.4C10.4,15.9 8,13.6 6.6,10.8L8.8,8.6C9.1,8.3 9.2,7.9 9,7.6C8.7,6.5 8.5,5.2 8.5,4C8.5,3.5 8,3 7.5,3H4C3.5,3 3,3.5 3,4C3,13.4 10.6,21 20,21C20.5,21 21,20.5 21,20V16.5C21,16 20.5,15.5 20,15.5M5,5H6.5C6.6,5.9 6.8,6.8 7,7.6L5.8,8.8C5.4,7.6 5.1,6.3 5,5M19,19C17.7,18.9 16.4,18.6 15.2,18.2L16.4,17C17.2,17.2 18.1,17.4 19,17.4V19Z",
+  "mdi:web":
+    "M16.36,14C16.44,13.34 16.5,12.68 16.5,12C16.5,11.32 16.44,10.66 16.36,10H19.74C19.9,10.64 20,11.31 20,12C20,12.69 19.9,13.36 19.74,14M14.59,19.56C15.19,18.45 15.65,17.25 15.97,16H18.92C17.96,17.65 16.43,18.93 14.59,19.56M14.34,14H9.66C9.56,13.34 9.5,12.68 9.5,12C9.5,11.32 9.56,10.65 9.66,10H14.34C14.43,10.65 14.5,11.32 14.5,12C14.5,12.68 14.43,13.34 14.34,14M12,19.96C11.17,18.76 10.5,17.43 10.09,16H13.91C13.5,17.43 12.83,18.76 12,19.96M8,8H5.08C6.03,6.34 7.57,5.06 9.4,4.44C8.8,5.55 8.35,6.75 8,8M5.08,16H8C8.35,17.25 8.8,18.45 9.4,19.56C7.57,18.93 6.03,17.65 5.08,16M4.26,14C4.1,13.36 4,12.69 4,12C4,11.31 4.1,10.64 4.26,10H7.64C7.56,10.66 7.5,11.32 7.5,12C7.5,12.68 7.56,13.34 7.64,14M12,4.03C12.83,5.23 13.5,6.57 13.91,8H10.09C10.5,6.57 11.17,5.23 12,4.03M18.92,8H15.97C15.65,6.75 15.19,5.55 14.59,4.44C16.43,5.07 17.96,6.34 18.92,8M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
   "mdi:archive-arrow-down-outline":
     "M20 21H4V10H6V19H18V10H20V21M3 3H21V9H3V3M5 5V7H19V5M10.5 11V14H8L12 18L16 14H13.5V11",
   "mdi:archive-arrow-up-outline":
@@ -442,7 +535,7 @@ function createIconBtn({
   }
   btn.setAttribute("aria-label", label);
   btn.title = label;
-  const iconPx = size === "sm" ? 17 : size === "lg" ? 22 : 21;
+  const iconPx = size === "sm" ? 17 : size === "lg" ? 24 : 21;
   btn.appendChild(createMdiIcon(icon, iconPx));
   return btn;
 }
@@ -602,10 +695,29 @@ class PaperTrailEditor extends HTMLElement {
     dispatchCompanionHaptic(type);
   }
 
+  _isCurrentUserAdmin() {
+    if (this._hass && this._hass.user) {
+      return this._hass.user.is_admin === true;
+    }
+    return this.dataset.role !== "live-editor" && this.dataset.liveDrawer !== "true";
+  }
+
+  _isVisibleAdminUser() {
+    return Boolean(this._hass && this._hass.user && this._hass.user.is_admin === true);
+  }
+
+  _isRestrictedNonAdmin() {
+    return Boolean(this._config?.admin_lock ?? DEFAULT_CONFIG.admin_lock) && !this._isCurrentUserAdmin();
+  }
+
   set hass(hass) {
     const prevIsAdmin = this._hass?.user?.is_admin;
+    const prevUserId = this._hass?.user?.id;
     this._hass = hass;
-    if (this._rendered && prevIsAdmin !== hass?.user?.is_admin) {
+    if (
+      this._rendered &&
+      (prevIsAdmin !== hass?.user?.is_admin || prevUserId !== hass?.user?.id)
+    ) {
       this._syncAdminVisibility();
     }
   }
@@ -634,16 +746,32 @@ class PaperTrailEditor extends HTMLElement {
     if (!this._rendered) {
       this._buildDOM();
     }
-    this._syncAdminVisibility();
     this._syncControlsFromConfig();
+    this._syncAdminVisibility();
   }
 
   _syncAdminVisibility() {
     if (!this._rendered) return;
-    const isAdmin = this._hass?.user?.is_admin === true;
-    for (const row of this.shadowRoot.querySelectorAll('[data-admin-only="true"]')) {
-      row.hidden = !isAdmin;
-      row.style.display = isAdmin ? "" : "none";
+    const showAdminRow = this._isVisibleAdminUser();
+    const restrictedNonAdmin = this._isRestrictedNonAdmin();
+
+    const adminLockRow = this.shadowRoot.querySelector('[data-role="admin-lock-row"]');
+    if (adminLockRow) {
+      adminLockRow.hidden = !showAdminRow;
+    }
+
+    for (const row of this.shadowRoot.querySelectorAll(".control-row[data-scope]")) {
+      if (row.dataset.adminOnly === "true") {
+        row.hidden = !showAdminRow;
+      } else {
+        const isUserScoped = row.dataset.scope === "user";
+        row.hidden = restrictedNonAdmin && !isUserScoped;
+      }
+    }
+
+    const footer = this.shadowRoot.querySelector('[data-role="editor-footer"]');
+    if (footer) {
+      footer.hidden = restrictedNonAdmin;
     }
   }
 
@@ -655,6 +783,42 @@ class PaperTrailEditor extends HTMLElement {
           box-sizing: border-box;
           font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, Noto, system-ui, -apple-system, sans-serif));
           color: var(--primary-text-color, #212121);
+        }
+        ha-icon {
+          --mdc-icon-size: 17px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .admin-lock-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 9px 11px;
+          margin-bottom: 12px;
+          border-radius: 9px;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(0, 0, 0, 0.14)));
+          background: var(--secondary-background-color, rgba(3, 169, 244, 0.08));
+          background: color-mix(in srgb, var(--primary-color, #03a9f4) 9%, var(--secondary-background-color, #f5f5f5));
+        }
+        .admin-lock-row[hidden],
+        .control-row[hidden],
+        .editor-footer[hidden] {
+          display: none !important;
+        }
+        .admin-lock-label {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--primary-text-color, #212121);
+          cursor: pointer;
+        }
+        .admin-lock-label ha-icon {
+          color: var(--primary-color, #03a9f4);
         }
         .editor-root {
           display: flex;
@@ -672,9 +836,6 @@ class PaperTrailEditor extends HTMLElement {
           align-items: center;
           justify-content: space-between;
           gap: 12px;
-        }
-        .control-row[hidden] {
-          display: none !important;
         }
         .control-header {
           display: flex;
@@ -739,6 +900,9 @@ class PaperTrailEditor extends HTMLElement {
         }
         .reset-btn {
           appearance: none;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
           border: 1px solid var(--error-color, #db4437);
           border-color: color-mix(in srgb, var(--error-color, #db4437) 45%, transparent);
           background: rgba(219, 68, 55, 0.1);
@@ -755,21 +919,69 @@ class PaperTrailEditor extends HTMLElement {
           background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent);
         }
       </style>
+      <div class="admin-lock-row" data-role="admin-lock-row" hidden>
+        <label
+          class="admin-lock-label"
+          for="ctrl-admin_lock"
+          title="When checked, non-admin users cannot access card settings and the Settings Gear is hidden"
+        >
+          <ha-icon icon="mdi:shield-lock-outline" aria-hidden="true"></ha-icon>
+          <span>Admin Lock</span>
+        </label>
+        <input
+          type="checkbox"
+          id="ctrl-admin_lock"
+          data-key="admin_lock"
+          data-role="admin-lock"
+          data-haptic="light"
+          aria-label="Admin Lock"
+        />
+      </div>
       <div class="editor-root" data-role="editor-controls"></div>
-      <div class="editor-footer">
-        <button type="button" class="reset-btn" data-role="reset-defaults" data-haptic="heavy">
-          Reset to Defaults
+      <div class="editor-footer" data-role="editor-footer">
+        <button
+          type="button"
+          class="reset-btn"
+          data-role="reset-defaults"
+          data-haptic="heavy"
+          title="Reset card settings to defaults"
+        >
+          <ha-icon icon="mdi:restore" aria-hidden="true"></ha-icon>
+          <span>Reset to Defaults</span>
         </button>
       </div>
     `;
 
     this._initHaptics();
 
+    const adminLockInput = this.shadowRoot.querySelector('[data-role="admin-lock"]');
+    adminLockInput.addEventListener("change", () => {
+      if (!this._isCurrentUserAdmin()) {
+        adminLockInput.checked = Boolean(this._config?.admin_lock ?? DEFAULT_CONFIG.admin_lock);
+        return;
+      }
+      this._updateField("admin_lock", adminLockInput.checked);
+      if (this._hass?.user?.is_admin === true && typeof this._hass?.callWS === "function") {
+        Promise.resolve(
+          this._hass.callWS({
+            type: "paper_trail/mutate",
+            action: "update_global_settings",
+            payload: { admin_lock: adminLockInput.checked },
+            op_id: makeOpId(),
+          })
+        ).catch(() => {});
+      }
+    });
+
     const container = this.shadowRoot.querySelector('[data-role="editor-controls"]');
 
     for (const field of EDITOR_SCHEMA) {
       const row = document.createElement("div");
       row.className = field.type === "boolean" ? "control-row inline" : "control-row";
+      row.dataset.scope = field.scope === "user" ? "user" : "card";
+      if (field.scope === "user") {
+        row.dataset.userSetting = "true";
+      }
       if (field.adminOnly) {
         row.dataset.adminOnly = "true";
       }
@@ -907,6 +1119,11 @@ class PaperTrailEditor extends HTMLElement {
   _syncControlsFromConfig() {
     if (!this._rendered) return;
 
+    const adminLockControl = this.shadowRoot.querySelector('[data-role="admin-lock"]');
+    if (adminLockControl) {
+      adminLockControl.checked = Boolean(this._config.admin_lock ?? DEFAULT_CONFIG.admin_lock);
+    }
+
     for (const field of EDITOR_SCHEMA) {
       const control = this.shadowRoot.querySelector(`[data-key="${field.key}"]`);
       if (!control) continue;
@@ -932,16 +1149,26 @@ class PaperTrailEditor extends HTMLElement {
   }
 
   _updateField(key, value) {
+    if (key === "admin_lock") {
+      if (!this._isCurrentUserAdmin()) return;
+    } else if (this._isRestrictedNonAdmin() && !USER_SPECIFIC_KEYS.has(key)) {
+      return;
+    }
+
     const nextConfig = {
       ...deepClone(this._config),
       [key]: value,
       type: normalizeCardType(this._config?.type, this._defaultTag),
     };
     this._config = nextConfig;
+    if (key === "admin_lock") {
+      this._syncAdminVisibility();
+    }
     this._emitConfigChanged(nextConfig);
   }
 
   _resetToDefaults() {
+    if (this._isRestrictedNonAdmin()) return;
     const preservedCardId = this._config?.card_id || generateUniqueCardId();
     const resetConfig = {
       ...deepClone(DEFAULT_CONFIG),
@@ -950,6 +1177,7 @@ class PaperTrailEditor extends HTMLElement {
     };
     this._config = resetConfig;
     this._syncControlsFromConfig();
+    this._syncAdminVisibility();
     this._emitConfigChanged(resetConfig);
   }
 
@@ -1008,6 +1236,7 @@ class PaperTrailElement extends HTMLElement {
     this._baseConfig = deepClone(this._config);
     this._baseSig = "";
     this._localOverrideUpdatedAt = 0;
+    this._adminLockOverride = null;
     this._hydratedUserDataKey = null;
     this._hydratingUserDataKey = null;
 
@@ -1036,7 +1265,7 @@ class PaperTrailElement extends HTMLElement {
       max_image_dimension: 2000,
       signed_url_ttl_seconds: 300,
     };
-    this._globalSettings = { admin_control_only: false };
+    this._globalSettings = { admin_lock: true, admin_control_only: false };
     this._currency = "USD";
 
     // View & modal UI state
@@ -1078,6 +1307,7 @@ class PaperTrailElement extends HTMLElement {
     this._viewerAttachment = null;
     this._viewerPurchaseId = null;
     this._viewerSignedUrl = "";
+    this._viewerSignedDownloadUrl = "";
     this._viewerScale = 1;
     this._viewerFitScale = 1;
     this._viewerFitWidthScale = 1;
@@ -1099,6 +1329,38 @@ class PaperTrailElement extends HTMLElement {
     this._boundVisibilityChange = () => this._handleVisibilityChange();
 
     this._resolveAssetUrl = (relPath) => resolveAssetUrl(relPath, this._hass);
+  }
+
+  _isCurrentUserAdmin() {
+    if (this._hass && this._hass.user) {
+      return this._hass.user.is_admin === true;
+    }
+    return true;
+  }
+
+  _isEffectiveAdminLocked() {
+    if (typeof this._adminLockOverride === "boolean") {
+      return this._adminLockOverride;
+    }
+    if (this._backendHydrated && typeof this._globalSettings?.admin_lock === "boolean") {
+      return this._globalSettings.admin_lock;
+    }
+    return Boolean(
+      this._baseConfig?.admin_lock ?? this._config?.admin_lock ?? DEFAULT_CONFIG.admin_lock
+    );
+  }
+
+  _syncSettingsGearVisibility() {
+    if (!this._domBuilt) return;
+    const gearBtn = this.shadowRoot?.querySelector('[data-role="settings-gear"]');
+    if (!gearBtn) return;
+    const isAdmin = this._isCurrentUserAdmin();
+    const isLocked = this._isEffectiveAdminLocked();
+    const hideGear = isLocked && !isAdmin && !HAS_USER_SPECIFIC_SETTINGS;
+    gearBtn.hidden = hideGear;
+    if (hideGear && this._drawerOpen) {
+      this._toggleDrawer(false);
+    }
   }
 
   set isPanel(value) {
@@ -1152,15 +1414,26 @@ class PaperTrailElement extends HTMLElement {
     this._baseSig = nextBaseSig;
 
     const inEditDialog = this._editPreview || (this.isConnected && this._isInsideEditDialog());
+    const lockEnv = inEditDialog
+      ? null
+      : readLocalAdminLockOverride(resolvedCardId, this._baseSig);
+    this._adminLockOverride = lockEnv ? Boolean(lockEnv.admin_lock) : null;
+
     const localEnv = inEditDialog
       ? null
       : readLocalConfigOverride(resolvedCardId, this._baseSig);
     this._localOverrideUpdatedAt = localEnv ? localEnv.updated_at : 0;
 
+    const isLocked = this._isEffectiveAdminLocked();
+    const sanitizedLocal = localEnv?.config
+      ? sanitizeOverrideForCaller(localEnv.config, isLocked, this._isCurrentUserAdmin())
+      : {};
+
     const prevDefaultGrouping = this._config?.default_grouping;
     this._config = {
       ...deepClone(this._baseConfig),
-      ...(localEnv?.config || {}),
+      ...sanitizedLocal,
+      admin_lock: isLocked,
       type: resolvedType,
       card_id: resolvedCardId,
     };
@@ -1212,6 +1485,7 @@ class PaperTrailElement extends HTMLElement {
     }
 
     if (userChanged) {
+      this._syncSettingsGearVisibility();
       this._hydrateUserConfigFromHass();
       this._ensureBackendSubscription();
     } else if (!this._wsUnsub && !this._wsSubscribing) {
@@ -1259,6 +1533,7 @@ class PaperTrailElement extends HTMLElement {
 
     if ((this._editPreview || this._isInsideEditDialog()) && this._baseConfig) {
       this._localOverrideUpdatedAt = 0;
+      this._adminLockOverride = null;
       this._config = deepClone(this._baseConfig);
     }
 
@@ -1631,6 +1906,19 @@ class PaperTrailElement extends HTMLElement {
         ...this._globalSettings,
         ...snapshot.global_settings,
       };
+      if (
+        typeof snapshot.global_settings.admin_lock === "boolean" &&
+        this._adminLockOverride === null
+      ) {
+        this._config = {
+          ...this._config,
+          admin_lock: snapshot.global_settings.admin_lock,
+        };
+        const liveEditor = this.shadowRoot?.querySelector('[data-role="live-editor"]');
+        if (liveEditor && typeof liveEditor.setConfig === "function") {
+          liveEditor.setConfig(this._config);
+        }
+      }
     }
     if (typeof snapshot.currency === "string" && snapshot.currency.trim()) {
       this._currency = snapshot.currency.trim();
@@ -1649,6 +1937,7 @@ class PaperTrailElement extends HTMLElement {
       this._uploadPanelOpen = false;
     }
 
+    this._syncSettingsGearVisibility();
     this._renderCabinetContent();
     this._refreshDatalists();
     if (this._activePurchaseId) {
@@ -2437,6 +2726,11 @@ class PaperTrailElement extends HTMLElement {
           height: 32px;
           border-radius: 8px;
         }
+        .icon-btn[data-size="lg"] {
+          width: 48px;
+          height: 48px;
+          border-radius: 12px;
+        }
         .icon-btn ha-icon {
           display: inline-flex;
           align-items: center;
@@ -2504,15 +2798,34 @@ class PaperTrailElement extends HTMLElement {
         }
         .icon-close-btn {
           appearance: none;
+          width: 34px;
+          height: 34px;
+          padding: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           border: 1px solid var(--pt-border);
           background: transparent;
           color: var(--pt-muted);
           border-radius: 7px;
-          padding: 4px 9px;
-          font-size: 16px;
           line-height: 1;
           cursor: pointer;
           flex-shrink: 0;
+        }
+        .icon-close-btn ha-icon,
+        .drawer-close-btn ha-icon,
+        .settings-gear-btn ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 1;
+          pointer-events: none;
+        }
+        .icon-close-btn svg,
+        .drawer-close-btn svg {
+          fill: currentColor;
+          display: block;
+          pointer-events: none;
         }
         .icon-close-btn:hover {
           background: var(--pt-surface);
@@ -2628,16 +2941,19 @@ class PaperTrailElement extends HTMLElement {
         .action-bar {
           display: flex;
           flex-direction: column;
-          align-items: flex-start;
-          gap: 8px;
+          align-items: stretch;
+          gap: 10px;
           padding: 10px 12px;
           border-radius: 9px;
           background: var(--pt-surface);
           border: 1px solid var(--pt-border);
+          box-sizing: border-box;
         }
         .warranty-pills-row {
+          width: 100%;
           display: flex;
           align-items: center;
+          justify-content: space-between;
           flex-wrap: wrap;
           gap: 6px;
         }
@@ -2653,17 +2969,52 @@ class PaperTrailElement extends HTMLElement {
           background: var(--pt-bg);
           color: var(--pt-muted);
           white-space: nowrap;
+          margin-inline-start: auto;
         }
         .warranty-status-pill[data-status="active"] {
           color: var(--pt-ok);
           border-color: color-mix(in srgb, var(--pt-ok) 45%, transparent);
           background: color-mix(in srgb, var(--pt-ok) 12%, var(--pt-bg));
         }
-        .warranty-expiry-row {
+        .warranty-contacts-row {
+          width: 100%;
           display: flex;
           align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .warranty-call-btn {
+          min-height: 40px;
+          box-sizing: border-box;
+          padding: 7px 12px;
+          gap: 7px;
+          background: var(--pt-bg);
+        }
+        .warranty-call-btn ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--pt-primary);
+          pointer-events: none;
+        }
+        .warranty-call-btn svg {
+          fill: var(--pt-primary);
+          display: block;
+          pointer-events: none;
+        }
+        .warranty-web-btn {
+          margin-inline-start: auto;
+        }
+        .warranty-expiry-row {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          text-align: center;
           flex-wrap: wrap;
           gap: 6px;
+          padding-top: 2px;
           font-size: 12px;
           color: var(--pt-text);
         }
@@ -2686,12 +3037,6 @@ class PaperTrailElement extends HTMLElement {
           font-size: 11px;
           font-weight: 600;
           color: var(--pt-muted);
-        }
-        .warranty-contacts-row {
-          display: flex;
-          align-items: center;
-          flex-wrap: wrap;
-          gap: 8px;
         }
         .notes-block {
           padding: 10px 12px;
@@ -2855,6 +3200,10 @@ class PaperTrailElement extends HTMLElement {
           max-width: 780px;
           height: 100%;
         }
+        .modal-sheet.viewer-pdf-sheet {
+          max-width: 380px;
+          height: auto;
+        }
         .modal-body.viewer-body {
           padding: 8px 10px;
           overflow: hidden;
@@ -2862,6 +3211,39 @@ class PaperTrailElement extends HTMLElement {
           flex-direction: column;
           flex: 1;
           min-height: 0;
+        }
+        .modal-body.viewer-pdf-body {
+          padding: 22px 18px 24px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 14px;
+          text-align: center;
+        }
+        .viewer-pdf-icon {
+          width: 60px;
+          height: 60px;
+          border-radius: 14px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background: var(--pt-surface);
+          border: 1px solid var(--pt-border);
+          color: var(--pt-danger);
+        }
+        .viewer-pdf-icon svg {
+          fill: currentColor;
+          display: block;
+        }
+        .viewer-pdf-meta {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-wrap: wrap;
+          gap: 6px;
+          font-size: 12px;
+          color: var(--pt-muted);
         }
         .viewer-canvas {
           flex: 1;
@@ -2883,11 +3265,6 @@ class PaperTrailElement extends HTMLElement {
         }
         .viewer-canvas[data-panning="true"] {
           cursor: grabbing;
-        }
-        .viewer-canvas[data-pdf="true"] {
-          touch-action: auto;
-          cursor: default;
-          padding: 0;
         }
         .viewer-stage {
           margin: auto;
@@ -2920,14 +3297,6 @@ class PaperTrailElement extends HTMLElement {
         .viewer-zoom-readout:hover {
           border-color: var(--pt-primary);
         }
-        .viewer-iframe {
-          width: 100%;
-          height: 100%;
-          min-height: 320px;
-          border: none;
-          border-radius: 8px;
-          background: #ffffff;
-        }
 
         /* Live Settings Gear & Drawer */
         .settings-gear-btn {
@@ -2937,6 +3306,7 @@ class PaperTrailElement extends HTMLElement {
           z-index: 6;
           width: 34px;
           height: 34px;
+          padding: 0;
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -2948,6 +3318,9 @@ class PaperTrailElement extends HTMLElement {
           opacity: 0.68;
           transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease, color 0.2s ease;
         }
+        .settings-gear-btn[hidden] {
+          display: none !important;
+        }
         ha-card:hover .settings-gear-btn,
         .settings-gear-btn:focus-visible,
         .settings-gear-btn[data-active="true"] {
@@ -2957,6 +3330,9 @@ class PaperTrailElement extends HTMLElement {
         }
         .settings-gear-btn:hover {
           transform: rotate(24deg);
+        }
+        .settings-gear-btn ha-icon {
+          --mdc-icon-size: 18px;
         }
         .settings-gear-btn svg {
           width: 17px;
@@ -3017,14 +3393,21 @@ class PaperTrailElement extends HTMLElement {
         }
         .drawer-close-btn {
           appearance: none;
+          width: 32px;
+          height: 32px;
+          padding: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           border: 1px solid var(--pt-border);
           background: transparent;
           color: var(--pt-muted);
-          font-size: 18px;
           line-height: 1;
-          padding: 4px 8px;
           border-radius: 6px;
           cursor: pointer;
+        }
+        .drawer-close-btn ha-icon {
+          --mdc-icon-size: 18px;
         }
         .drawer-close-btn:hover {
           color: var(--pt-text);
@@ -3082,6 +3465,7 @@ class PaperTrailElement extends HTMLElement {
                 data-role="add-purchase-btn"
                 data-haptic="light"
                 aria-label="Add Purchase"
+                title="Add Purchase"
               >
                 + Add Purchase
               </button>
@@ -3154,9 +3538,7 @@ class PaperTrailElement extends HTMLElement {
           aria-label="Card Settings"
           title="Card Settings"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/>
-          </svg>
+          <ha-icon icon="mdi:cog" aria-hidden="true"></ha-icon>
         </button>
 
         <div class="drawer-backdrop" data-role="drawer-backdrop"></div>
@@ -3174,8 +3556,9 @@ class PaperTrailElement extends HTMLElement {
               data-role="settings-close"
               data-haptic="light"
               aria-label="Close Settings"
+              title="Close Settings"
             >
-              &times;
+              <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
             </button>
           </div>
           <div class="drawer-body" data-role="drawer-body"></div>
@@ -3291,6 +3674,11 @@ class PaperTrailElement extends HTMLElement {
   }
 
   _toggleDrawer(open) {
+    const isAdmin = this._isCurrentUserAdmin();
+    if (open && this._isEffectiveAdminLocked() && !isAdmin && !HAS_USER_SPECIFIC_SETTINGS) {
+      this._drawerOpen = false;
+      return;
+    }
     this._drawerOpen = Boolean(open);
     const drawer = this.shadowRoot.querySelector('[data-role="settings-drawer"]');
     const backdrop = this.shadowRoot.querySelector('[data-role="drawer-backdrop"]');
@@ -3324,20 +3712,47 @@ class PaperTrailElement extends HTMLElement {
     if (!updated || typeof updated !== "object") return;
 
     const cardId = this._config?.card_id || updated.card_id || "default";
+    const isAdmin = this._isCurrentUserAdmin();
     const prevGrouping = this._config?.default_grouping;
+    const now = Date.now();
 
-    this._config = {
-      ...deepClone(DEFAULT_CONFIG),
-      ...deepClone(updated),
-      type: normalizeCardType(updated.type, this._defaultTag),
-      card_id: cardId,
-    };
+    if (isAdmin && typeof updated.admin_lock === "boolean") {
+      this._adminLockOverride = updated.admin_lock;
+      this._globalSettings = {
+        ...this._globalSettings,
+        admin_lock: updated.admin_lock,
+      };
+      writeLocalAdminLockOverride(cardId, updated.admin_lock, this._baseSig, now);
+    }
+
+    const effectiveLock = this._isEffectiveAdminLocked();
+    if (effectiveLock && !isAdmin) {
+      const allowedUserUpdates = sanitizeOverrideForCaller(updated, true, false);
+      if (Object.keys(allowedUserUpdates).length === 0) {
+        return;
+      }
+      this._config = {
+        ...deepClone(this._config),
+        ...allowedUserUpdates,
+        admin_lock: true,
+        type: normalizeCardType(updated.type, this._defaultTag),
+        card_id: cardId,
+      };
+    } else {
+      this._config = {
+        ...deepClone(DEFAULT_CONFIG),
+        ...deepClone(updated),
+        admin_lock: effectiveLock,
+        type: normalizeCardType(updated.type, this._defaultTag),
+        card_id: cardId,
+      };
+    }
+
     if (prevGrouping !== this._config.default_grouping) {
       this._groupingOverride = null;
     }
     this._applyConfigToView();
 
-    const now = Date.now();
     this._localOverrideUpdatedAt = now;
     writeLocalConfigOverride(cardId, this._config, this._baseSig, now);
 
@@ -3433,10 +3848,14 @@ class PaperTrailElement extends HTMLElement {
       }
 
       if (remoteEnv && remoteEnv.updated_at >= (this._localOverrideUpdatedAt || 0)) {
+        const isAdmin = this._isCurrentUserAdmin();
+        const isLocked = this._isEffectiveAdminLocked();
+        const sanitizedRemote = sanitizeOverrideForCaller(remoteEnv.config, isLocked, isAdmin);
         this._localOverrideUpdatedAt = remoteEnv.updated_at;
         this._config = {
           ...deepClone(this._baseConfig || DEFAULT_CONFIG),
-          ...remoteEnv.config,
+          ...sanitizedRemote,
+          admin_lock: isLocked,
           type: normalizeCardType(this._config.type, this._defaultTag),
           card_id: cardId,
         };
@@ -3460,6 +3879,8 @@ class PaperTrailElement extends HTMLElement {
       this._applyPickerPreviewMode();
       return;
     }
+
+    this._syncSettingsGearVisibility();
 
     const viewport = this.shadowRoot.querySelector('[data-role="viewport"]');
     this._applyFullscreenHeight(viewport);
@@ -4061,10 +4482,12 @@ class PaperTrailElement extends HTMLElement {
     headerPills.append(areaPill, categoryPill);
     headerMain.appendChild(headerPills);
 
-    const closeBtn = createEl("button", "icon-close-btn", "\u00D7");
+    const closeBtn = createEl("button", "icon-close-btn");
     closeBtn.type = "button";
     closeBtn.dataset.haptic = "light";
     closeBtn.setAttribute("aria-label", "Close folder details");
+    closeBtn.title = "Close folder details";
+    closeBtn.appendChild(createMdiIcon("mdi:close", 18));
     closeBtn.addEventListener("click", () => this._closeDetailModal());
     header.append(headerMain, closeBtn);
 
@@ -4129,9 +4552,9 @@ class PaperTrailElement extends HTMLElement {
     body.appendChild(metaGrid);
 
     // 2. Warranty & After-Service Section:
-    // Top row: Warranty Type pill + Status ("Active"/"Archived") pill right after it
-    // Second row: Warranty Expiration Date directly under the Warranty Type pill
-    // Third row: Call / Support Website contacts (when present)
+    // Top row: Warranty Type pill (left) + Status ("Active"/"Archived") pill (right-aligned)
+    // Middle row: Phone button with MDI icon (left) + Support Website MDI icon button (right-aligned)
+    // Bottom row: Warranty Expiration Date centered across the bottom
     const safeTel = sanitizeTelHref(purchase.support_phone || "");
     const safeUrl = sanitizeHttpUrl(purchase.support_url || "");
     const wpLabel = purchase.warranty_provider
@@ -4161,6 +4584,38 @@ class PaperTrailElement extends HTMLElement {
     warrantyPillsRow.append(warrantyTypePill, statusPill);
     actionBar.appendChild(warrantyPillsRow);
 
+    if (safeTel || safeUrl) {
+      const contactsRow = createEl("div", "warranty-contacts-row");
+      contactsRow.dataset.role = "warranty-contacts";
+      if (safeTel) {
+        const callLabel = `Call ${purchase.support_phone}`;
+        const callLink = createEl("a", "btn-secondary warranty-call-btn");
+        callLink.href = safeTel;
+        callLink.dataset.haptic = "light";
+        callLink.dataset.role = "warranty-call-link";
+        callLink.setAttribute("aria-label", callLabel);
+        callLink.title = callLabel;
+        callLink.append(
+          createMdiIcon("mdi:phone-outline", 17),
+          createEl("span", "", purchase.support_phone)
+        );
+        contactsRow.appendChild(callLink);
+      }
+      if (safeUrl) {
+        const urlLink = createEl("a", "icon-btn icon-btn-secondary warranty-web-btn");
+        urlLink.href = safeUrl;
+        urlLink.target = "_blank";
+        urlLink.rel = "noopener noreferrer";
+        urlLink.dataset.haptic = "light";
+        urlLink.dataset.role = "warranty-web-link";
+        urlLink.setAttribute("aria-label", "Open support website");
+        urlLink.title = "Open support website";
+        urlLink.appendChild(createMdiIcon("mdi:web", 20));
+        contactsRow.appendChild(urlLink);
+      }
+      actionBar.appendChild(contactsRow);
+    }
+
     const warrantyDays = purchase.warranty_expiration_date
       ? computeDaysUntil(purchase.warranty_expiration_date)
       : null;
@@ -4186,25 +4641,6 @@ class PaperTrailElement extends HTMLElement {
       );
     }
     actionBar.appendChild(expiryRow);
-
-    if (safeTel || safeUrl) {
-      const contactsRow = createEl("div", "warranty-contacts-row");
-      if (safeTel) {
-        const callLink = createEl("a", "btn-secondary", `Call ${purchase.support_phone}`);
-        callLink.href = safeTel;
-        callLink.dataset.haptic = "light";
-        contactsRow.appendChild(callLink);
-      }
-      if (safeUrl) {
-        const urlLink = createEl("a", "btn-secondary", "Support Website \u2197");
-        urlLink.href = safeUrl;
-        urlLink.target = "_blank";
-        urlLink.rel = "noopener noreferrer";
-        urlLink.dataset.haptic = "light";
-        contactsRow.appendChild(urlLink);
-      }
-      actionBar.appendChild(contactsRow);
-    }
     body.appendChild(actionBar);
 
     // 3. Notes Block
@@ -4275,7 +4711,7 @@ class PaperTrailElement extends HTMLElement {
     }
     body.appendChild(attList);
 
-    // 5. Folder Actions Footer (Left-to-Right: Archive · Smaller Delete · Edit)
+    // 5. Folder Actions Footer (Left-to-Right: Primary Blue Archive · Smaller Delete · Primary Blue Edit)
     const footer = createEl("div", "modal-footer detail-footer");
     const leftSlot = createEl("div", "detail-footer-slot");
     leftSlot.dataset.align = "start";
@@ -4291,7 +4727,7 @@ class PaperTrailElement extends HTMLElement {
           ? "mdi:archive-arrow-up-outline"
           : "mdi:archive-arrow-down-outline",
         label: isArchived ? "Unarchive purchase" : "Archive purchase",
-        variant: "secondary",
+        variant: "primary",
         haptic: "heavy",
         role: "archive-purchase-btn",
       });
@@ -4345,7 +4781,7 @@ class PaperTrailElement extends HTMLElement {
       const editBtn = createIconBtn({
         icon: "mdi:pencil-outline",
         label: "Edit purchase",
-        variant: "secondary",
+        variant: "primary",
         haptic: "light",
         role: "edit-purchase-btn",
       });
@@ -4787,8 +5223,15 @@ class PaperTrailElement extends HTMLElement {
     this._viewerMode = "fit-all";
     this._viewerRetriedSign = false;
     this._viewerSignedUrl = resolveBackendPath(att.signed_url || "", this._hass);
+    this._viewerSignedDownloadUrl = resolveBackendPath(
+      att.signed_download_url || att.signed_url || "",
+      this._hass
+    );
     this._renderViewerModal();
-    await this._refreshViewerSignedUrl({ forceRender: !this._viewerSignedUrl });
+    const isPdf = att.mime_type === "application/pdf";
+    await this._refreshViewerSignedUrl({
+      forceRender: isPdf ? !this._viewerSignedDownloadUrl : !this._viewerSignedUrl,
+    });
   }
 
   async _refreshViewerSignedUrl({ forceRender = true } = {}) {
@@ -4801,22 +5244,35 @@ class PaperTrailElement extends HTMLElement {
       return;
     }
     try {
+      const isPdf = this._viewerAttachment?.mime_type === "application/pdf";
       const res = await this._hass.callWS({
         type: "paper_trail/sign_file_url",
         purchase_id: this._viewerPurchaseId,
         attachment_id: this._viewerAttachment.id,
+        download: isPdf,
       });
-      const rawUrl = res?.url || res?.signed_url || "";
-      if (rawUrl && this._viewerOpen) {
-        const nextUrl = resolveBackendPath(rawUrl, this._hass);
-        const hadUrl = Boolean(this._viewerSignedUrl);
-        this._viewerSignedUrl = nextUrl;
+      const rawInlineUrl = res?.signed_url || res?.url || "";
+      const rawDownloadUrl = res?.download_url || res?.signed_download_url || res?.url || "";
+      if ((rawInlineUrl || rawDownloadUrl) && this._viewerOpen) {
+        const hadUrl = isPdf
+          ? Boolean(this._viewerSignedDownloadUrl)
+          : Boolean(this._viewerSignedUrl);
+        if (rawInlineUrl) {
+          this._viewerSignedUrl = resolveBackendPath(rawInlineUrl, this._hass);
+        }
+        if (rawDownloadUrl) {
+          this._viewerSignedDownloadUrl = resolveBackendPath(rawDownloadUrl, this._hass);
+        }
         if (forceRender || !hadUrl) {
           this._renderViewerModal();
         } else {
           const openLink = this.shadowRoot?.querySelector('[data-role="viewer-open-link"]');
-          if (openLink) {
-            openLink.href = nextUrl;
+          if (openLink && this._viewerSignedUrl) {
+            openLink.href = this._viewerSignedUrl;
+          }
+          const dlLink = this.shadowRoot?.querySelector('[data-role="viewer-download-link"]');
+          if (dlLink && (this._viewerSignedDownloadUrl || this._viewerSignedUrl)) {
+            dlLink.href = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
           }
         }
       }
@@ -4830,6 +5286,7 @@ class PaperTrailElement extends HTMLElement {
     this._viewerAttachment = null;
     this._viewerPurchaseId = null;
     this._viewerSignedUrl = "";
+    this._viewerSignedDownloadUrl = "";
     this._viewerScale = 1;
     this._viewerNatW = 0;
     this._viewerNatH = 0;
@@ -5070,43 +5527,79 @@ class PaperTrailElement extends HTMLElement {
     layer.dataset.open = "true";
     const att = this._viewerAttachment;
     const isPdf = att.mime_type === "application/pdf";
-    const sheet = createEl("div", "modal-sheet viewer-sheet");
+    const displayName = att.original_filename || (isPdf ? "document.pdf" : "Document Preview");
+    const sheet = createEl(
+      "div",
+      isPdf ? "modal-sheet viewer-pdf-sheet" : "modal-sheet viewer-sheet"
+    );
     sheet.setAttribute("role", "dialog");
-    sheet.setAttribute("aria-label", att.original_filename || "Document Viewer");
+    sheet.setAttribute("aria-label", displayName);
 
     const header = createEl("div", "modal-header");
-    header.appendChild(
-      createEl("div", "modal-title", att.original_filename || "Document Preview")
-    );
-    const closeBtn = createEl("button", "icon-close-btn", "\u00D7");
+    header.appendChild(createEl("div", "modal-title", displayName));
+    const closeBtn = createEl("button", "icon-close-btn");
     closeBtn.type = "button";
     closeBtn.dataset.haptic = "light";
     closeBtn.setAttribute("aria-label", "Close document viewer");
+    closeBtn.title = "Close document viewer";
+    closeBtn.appendChild(createMdiIcon("mdi:close", 18));
     closeBtn.addEventListener("click", () => this._closeViewerModal());
     header.appendChild(closeBtn);
+
+    if (isPdf) {
+      const pdfBody = createEl("div", "modal-body viewer-pdf-body");
+      const pdfIconTile = createEl("div", "viewer-pdf-icon");
+      pdfIconTile.appendChild(createMdiIcon("mdi:file-pdf-box", 34));
+
+      const pdfMeta = createEl("div", "viewer-pdf-meta");
+      pdfMeta.append(
+        createEl("span", "mini-badge", DOC_TYPE_LABELS[att.doc_type] || "Document"),
+        createEl("span", "", formatByteSize(att.size_bytes)),
+        createEl("span", "", "PDF")
+      );
+
+      const downloadHref = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
+      if (downloadHref) {
+        const dlLink = createEl("a", "icon-btn icon-btn-primary");
+        dlLink.dataset.size = "lg";
+        dlLink.dataset.role = "viewer-download-link";
+        dlLink.href = downloadHref;
+        dlLink.setAttribute("download", displayName);
+        dlLink.target = "_blank";
+        dlLink.rel = "noopener noreferrer";
+        dlLink.dataset.haptic = "light";
+        dlLink.setAttribute("aria-label", `Download ${displayName}`);
+        dlLink.title = `Download ${displayName}`;
+        dlLink.appendChild(createMdiIcon("mdi:download", 24));
+        pdfBody.append(pdfIconTile, pdfMeta, dlLink);
+      } else {
+        pdfBody.append(
+          pdfIconTile,
+          pdfMeta,
+          createEl("div", "viewer-pdf-meta", "Generating signed download link...")
+        );
+      }
+
+      sheet.append(header, pdfBody);
+      layer.replaceChildren(sheet);
+      return;
+    }
 
     const body = createEl("div", "modal-body viewer-body");
     const canvas = createEl("div", "viewer-canvas");
     canvas.dataset.role = "viewer-canvas";
-    canvas.dataset.pdf = String(isPdf);
 
     if (!this._viewerSignedUrl) {
       const stage = createEl("div", "viewer-stage");
       stage.appendChild(createEl("span", "", "Generating signed document link..."));
       canvas.appendChild(stage);
-    } else if (isPdf) {
-      const iframe = createEl("iframe", "viewer-iframe");
-      iframe.src = this._viewerSignedUrl;
-      iframe.title = att.original_filename || "PDF Document";
-      iframe.setAttribute("sandbox", "allow-same-origin");
-      canvas.appendChild(iframe);
     } else {
       const stage = createEl("div", "viewer-stage");
       const img = createEl("img", "viewer-img");
       img.dataset.role = "viewer-img";
       img.draggable = false;
       img.src = this._viewerSignedUrl;
-      img.alt = att.original_filename || "Attachment preview";
+      img.alt = displayName;
       img.addEventListener("error", () => {
         if (!this._viewerRetriedSign) {
           this._viewerRetriedSign = true;
@@ -5121,100 +5614,96 @@ class PaperTrailElement extends HTMLElement {
 
     const footer = createEl("div", "modal-footer");
     const left = createEl("div", "attachment-actions");
-    if (!isPdf) {
-      const zoomOutBtn = createIconBtn({
-        icon: "mdi:magnify-minus-outline",
-        label: "Zoom out",
-        variant: "secondary",
-        size: "sm",
-        haptic: "light",
-        role: "viewer-zoom-out",
-      });
-      zoomOutBtn.addEventListener("click", () => {
-        if (!this._viewerNatW) return;
-        this._viewerMode = "custom";
-        this._applyViewerScale(this._viewerScale / 1.35);
-      });
+    const zoomOutBtn = createIconBtn({
+      icon: "mdi:magnify-minus-outline",
+      label: "Zoom out",
+      variant: "secondary",
+      size: "sm",
+      haptic: "light",
+      role: "viewer-zoom-out",
+    });
+    zoomOutBtn.addEventListener("click", () => {
+      if (!this._viewerNatW) return;
+      this._viewerMode = "custom";
+      this._applyViewerScale(this._viewerScale / 1.35);
+    });
 
-      const zoomReadout = createEl("button", "viewer-zoom-readout", "100%");
-      zoomReadout.type = "button";
-      zoomReadout.dataset.role = "viewer-zoom-readout";
-      zoomReadout.dataset.haptic = "light";
-      zoomReadout.setAttribute("aria-label", "Reset zoom to fit entire document");
-      zoomReadout.title = "Fit entire document";
-      zoomReadout.addEventListener("click", () => {
-        if (!this._viewerNatW) return;
-        const scales = this._computeViewerFitScales(
-          canvas,
-          this._viewerNatW,
-          this._viewerNatH
-        );
-        this._viewerFitScale = scales.fitAllScale;
-        this._viewerFitWidthScale = scales.fitWidthScale;
-        this._viewerMode = "fit-all";
-        this._applyViewerScale(scales.fitAllScale, { scrollToTop: true });
-      });
+    const zoomReadout = createEl("button", "viewer-zoom-readout", "100%");
+    zoomReadout.type = "button";
+    zoomReadout.dataset.role = "viewer-zoom-readout";
+    zoomReadout.dataset.haptic = "light";
+    zoomReadout.setAttribute("aria-label", "Reset zoom to fit entire document");
+    zoomReadout.title = "Fit entire document";
+    zoomReadout.addEventListener("click", () => {
+      if (!this._viewerNatW) return;
+      const scales = this._computeViewerFitScales(
+        canvas,
+        this._viewerNatW,
+        this._viewerNatH
+      );
+      this._viewerFitScale = scales.fitAllScale;
+      this._viewerFitWidthScale = scales.fitWidthScale;
+      this._viewerMode = "fit-all";
+      this._applyViewerScale(scales.fitAllScale, { scrollToTop: true });
+    });
 
-      const zoomInBtn = createIconBtn({
-        icon: "mdi:magnify-plus-outline",
-        label: "Zoom in",
-        variant: "secondary",
-        size: "sm",
-        haptic: "light",
-        role: "viewer-zoom-in",
-      });
-      zoomInBtn.addEventListener("click", () => {
-        if (!this._viewerNatW) return;
-        this._viewerMode = "custom";
-        this._applyViewerScale(this._viewerScale * 1.35);
-      });
+    const zoomInBtn = createIconBtn({
+      icon: "mdi:magnify-plus-outline",
+      label: "Zoom in",
+      variant: "secondary",
+      size: "sm",
+      haptic: "light",
+      role: "viewer-zoom-in",
+    });
+    zoomInBtn.addEventListener("click", () => {
+      if (!this._viewerNatW) return;
+      this._viewerMode = "custom";
+      this._applyViewerScale(this._viewerScale * 1.35);
+    });
 
-      const fitWidthBtn = createIconBtn({
-        icon: "mdi:arrow-expand-horizontal",
-        label: "Fit receipt width",
-        variant: "secondary",
-        size: "sm",
-        haptic: "light",
-        role: "viewer-fit-width",
-      });
-      fitWidthBtn.addEventListener("click", () => {
-        if (!this._viewerNatW) return;
-        const scales = this._computeViewerFitScales(
-          canvas,
-          this._viewerNatW,
-          this._viewerNatH
-        );
-        this._viewerFitScale = scales.fitAllScale;
-        this._viewerFitWidthScale = scales.fitWidthScale;
-        this._viewerMode = "fit-width";
-        this._applyViewerScale(scales.fitWidthScale, { scrollToTop: true });
-      });
+    const fitWidthBtn = createIconBtn({
+      icon: "mdi:arrow-expand-horizontal",
+      label: "Fit receipt width",
+      variant: "secondary",
+      size: "sm",
+      haptic: "light",
+      role: "viewer-fit-width",
+    });
+    fitWidthBtn.addEventListener("click", () => {
+      if (!this._viewerNatW) return;
+      const scales = this._computeViewerFitScales(
+        canvas,
+        this._viewerNatW,
+        this._viewerNatH
+      );
+      this._viewerFitScale = scales.fitAllScale;
+      this._viewerFitWidthScale = scales.fitWidthScale;
+      this._viewerMode = "fit-width";
+      this._applyViewerScale(scales.fitWidthScale, { scrollToTop: true });
+    });
 
-      const fitPageBtn = createIconBtn({
-        icon: "mdi:fit-to-page-outline",
-        label: "Fit entire document",
-        variant: "secondary",
-        size: "sm",
-        haptic: "light",
-        role: "viewer-fit-page",
-      });
-      fitPageBtn.addEventListener("click", () => {
-        if (!this._viewerNatW) return;
-        const scales = this._computeViewerFitScales(
-          canvas,
-          this._viewerNatW,
-          this._viewerNatH
-        );
-        this._viewerFitScale = scales.fitAllScale;
-        this._viewerFitWidthScale = scales.fitWidthScale;
-        this._viewerMode = "fit-all";
-        this._applyViewerScale(scales.fitAllScale, { scrollToTop: true });
-      });
+    const fitPageBtn = createIconBtn({
+      icon: "mdi:fit-to-page-outline",
+      label: "Fit entire document",
+      variant: "secondary",
+      size: "sm",
+      haptic: "light",
+      role: "viewer-fit-page",
+    });
+    fitPageBtn.addEventListener("click", () => {
+      if (!this._viewerNatW) return;
+      const scales = this._computeViewerFitScales(
+        canvas,
+        this._viewerNatW,
+        this._viewerNatH
+      );
+      this._viewerFitScale = scales.fitAllScale;
+      this._viewerFitWidthScale = scales.fitWidthScale;
+      this._viewerMode = "fit-all";
+      this._applyViewerScale(scales.fitAllScale, { scrollToTop: true });
+    });
 
-      left.append(zoomOutBtn, zoomReadout, zoomInBtn, fitWidthBtn, fitPageBtn);
-    } else {
-      left.appendChild(createEl("span", "mini-badge", "Signed inline PDF"));
-    }
+    left.append(zoomOutBtn, zoomReadout, zoomInBtn, fitWidthBtn, fitPageBtn);
 
     const right = createEl("div", "attachment-actions");
     if (this._viewerSignedUrl) {
@@ -5590,10 +6079,12 @@ class PaperTrailElement extends HTMLElement {
     titleRow.appendChild(autoSavePill);
     headerMain.appendChild(titleRow);
 
-    const closeBtn = createEl("button", "icon-close-btn", "\u00D7");
+    const closeBtn = createEl("button", "icon-close-btn");
     closeBtn.type = "button";
     closeBtn.dataset.haptic = "light";
     closeBtn.setAttribute("aria-label", "Close purchase form");
+    closeBtn.title = "Close purchase form";
+    closeBtn.appendChild(createMdiIcon("mdi:close", 18));
     closeBtn.addEventListener("click", () => this._closePurchaseModalWithFlush());
     header.append(headerMain, closeBtn);
 
@@ -5768,20 +6259,29 @@ class PaperTrailElement extends HTMLElement {
     body.appendChild(grid);
 
     const footer = createEl("div", "modal-footer");
-    const cancelBtn = createEl("button", "btn-secondary", "Cancel");
-    cancelBtn.type = "button";
-    cancelBtn.dataset.role = "purchase-cancel-btn";
-    cancelBtn.dataset.haptic = "light";
+    const cancelBtn = createIconBtn({
+      icon: "mdi:close",
+      label: "Cancel",
+      variant: "secondary",
+      haptic: "light",
+      role: "purchase-cancel-btn",
+    });
     cancelBtn.addEventListener("click", () => this._cancelPurchaseModal());
 
-    const saveBtn = createEl(
-      "button",
-      "btn-primary",
-      this._purchaseFormSaving ? "Saving..." : isEdit ? "Save Changes" : "Create Folder"
-    );
+    const saveLabel = this._purchaseFormSaving
+      ? "Saving..."
+      : isEdit
+      ? "Save changes"
+      : "Create folder";
+    const saveBtn = createIconBtn({
+      icon: "mdi:content-save-outline",
+      label: saveLabel,
+      variant: "primary",
+      haptic: "",
+      role: "purchase-save-btn",
+    });
     saveBtn.type = "submit";
     saveBtn.disabled = this._purchaseFormSaving;
-    saveBtn.dataset.role = "purchase-save-btn";
 
     footer.append(cancelBtn, saveBtn);
     sheet.append(header, body, footer);
@@ -5797,8 +6297,10 @@ class PaperTrailElement extends HTMLElement {
     }
     const saveBtn = this.shadowRoot?.querySelector('[data-role="purchase-save-btn"]');
     if (saveBtn) {
+      const idleLabel = this._purchaseModalMode === "edit" ? "Save changes" : "Create folder";
       saveBtn.disabled = false;
-      saveBtn.textContent = this._purchaseModalMode === "edit" ? "Save Changes" : "Create Folder";
+      saveBtn.setAttribute("aria-label", idleLabel);
+      saveBtn.title = idleLabel;
     }
   }
 
@@ -5836,7 +6338,8 @@ class PaperTrailElement extends HTMLElement {
     const saveBtn = this.shadowRoot?.querySelector('[data-role="purchase-save-btn"]');
     if (saveBtn) {
       saveBtn.disabled = true;
-      saveBtn.textContent = "Saving...";
+      saveBtn.setAttribute("aria-label", "Saving...");
+      saveBtn.title = "Saving...";
     }
 
     if (this._purchaseAutoSaveInFlight) {

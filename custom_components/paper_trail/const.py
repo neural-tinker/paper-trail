@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "paper_trail"
-VERSION: Final = "1.0.2"
+VERSION: Final = "1.0.3"
 CARD_SLUG: Final = "paper-trail"
 CARD_ALIAS_SLUG: Final = "paper-trail-card"
 INTEGRATION_TITLE: Final = "Paper Trail"
@@ -153,5 +153,6 @@ DEFAULT_OPTIONS: Final[dict[str, int | bool]] = {
 }
 
 DEFAULT_GLOBAL_SETTINGS: Final[dict[str, object]] = {
+    "admin_lock": True,
     "admin_control_only": False,
 }

@@ -3,7 +3,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Pending%20Approval%20(Custom%20Repo)-f59e0b.svg?style=flat-square)](https://www.hacs.xyz/)
 [![Live Sandbox](https://img.shields.io/badge/Live%20Sandbox-GitHub%20Pages-0ea5e9.svg?style=flat-square)](https://neural-tinker.github.io/paper-trail/)
 [![Zero Helpers](https://img.shields.io/badge/Home%20Assistant-Zero%20Helpers-18BCF2.svg?style=flat-square)](https://www.home-assistant.io/)
-[![Version](https://img.shields.io/badge/version-v1.0.2-10b981.svg?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.0.3-10b981.svg?style=flat-square)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](./LICENSE)
 
 Digital purchase file cabinet for household receipts, manuals, warranties, and after-service lookup.
@@ -39,7 +39,7 @@ Digital purchase file cabinet for household receipts, manuals, warranties, and a
 
 > [!CAUTION]
 > **Downloading via HACS or copying files into `custom_components/` only places the files on disk—the custom card will NOT appear until you add the integration!**
-> After restarting Home Assistant, go to **Settings → Devices & Services → + Add Integration**, search for **Paper Trail**, and click **Submit** (or click the button below). Adding the integration starts the backend and automatically registers `/paper_trail_static/paper-trail.js?v=1.0.2` in Lovelace Dashboard Resources.
+> After restarting Home Assistant, go to **Settings → Devices & Services → + Add Integration**, search for **Paper Trail**, and click **Submit** (or click the button below). Adding the integration starts the backend and automatically registers `/paper_trail_static/paper-trail.js?v=1.0.3` in Lovelace Dashboard Resources.
 
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=paper_trail)
 
@@ -60,6 +60,7 @@ type: custom:paper-trail
 ```yaml
 type: custom:paper-trail
 # card_id: paper_trail_abc1234  # Optional; auto-generated per card instance when omitted
+admin_lock: true
 title: Paper Trail
 show_header: true
 default_grouping: area
@@ -76,6 +77,7 @@ admin_control_only: false
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `card_id` | `string` | Auto-generated | Unique card instance ID used for per-card Live Settings Gear overrides (`localStorage` + `frontend/set_user_data`). |
+| `admin_lock` | `boolean` | `true` | Visible only to HA Admins at the top of the Settings Drawer; locks card settings to HA Admins and hides the Settings Gear for non-admin users. |
 | `title` | `string` | `"Paper Trail"` | Header title displayed on the file cabinet card. |
 | `show_header` | `boolean` | `true` | Show or hide the cabinet header brand block. |
 | `default_grouping` | `string` | `"area"` | Default drawer grouping: `"area"` (Home Assistant Areas), `"category"`, or `"status"`. |
