@@ -4,6 +4,14 @@ All notable changes to **Paper Trail** (`paper-trail` / `custom_components/paper
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.4] - 2026-12-17
+
+### Added
+- **Image Viewer Loading Spinner & Signed Download Button**: Added a clean, text-free `mdi:loading` spinner while high-resolution receipt images load (with an `mdi:image-off-outline` error fallback) and a bottom-right signed `mdi:download` button (`?download=1`) so image receipts can be saved directly on desktop browsers and the Home Assistant Companion App.
+
+### Changed
+- **Redesigned 3-Tier Warranty & Support Card**: Upgraded the Purchase Detail warranty card with a color-coded status pill (`Active` green, nearing-expiration amber, `Expired` red, `Archived` muted), an icon-driven expiration row (`mdi:calendar-end` + bold `YYYY-MM-DD`) above a color-matched progress bar and right-aligned remaining-days countdown (`<N>d`), and a conditional `SUPPORT` section with 50/50 sibling tappable `mdi:phone` and `mdi:web` (clean domain + `mdi:open-in-new`) tiles that expand to full width when only one contact is present and hide when empty.
+
 ## [1.0.3] - 2026-12-16
 
 ### Added

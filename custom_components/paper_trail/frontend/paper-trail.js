@@ -1,6 +1,6 @@
 /*!
  * Paper Trail (paper-trail)
- * @version 1.0.3
+ * @version 1.0.4
  * @author neural-tinker
  * @license MIT
  * Copyright (c) 2026 neural-tinker
@@ -12,7 +12,7 @@ const EDITOR_TAG = `${CARD_TAG}-editor`;
 const ALIAS_CARD_TAG = "paper-trail-card";
 const ALIAS_EDITOR_TAG = `${ALIAS_CARD_TAG}-editor`;
 const CARD_TITLE = "Paper Trail";
-const CARD_VERSION = "1.0.3";
+const CARD_VERSION = "1.0.4";
 const CARD_DESCRIPTION =
   "Digital purchase file cabinet for household receipts, manuals, warranties, and after-service lookup.";
 const CARD_PREFIX = "paper_trail";
@@ -389,6 +389,23 @@ function computeDaysUntil(isoDateStr) {
   return Math.round((target.getTime() - today.getTime()) / 86400000);
 }
 
+function computeDaysBetweenIsoDates(startIsoStr, endIsoStr) {
+  if (
+    typeof startIsoStr !== "string" ||
+    typeof endIsoStr !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(startIsoStr.trim()) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(endIsoStr.trim())
+  ) {
+    return null;
+  }
+  const [sy, sm, sd] = startIsoStr.trim().split("-").map(Number);
+  const [ey, em, ed] = endIsoStr.trim().split("-").map(Number);
+  const start = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
+  const end = new Date(ey, em - 1, ed, 0, 0, 0, 0);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+  return Math.round((end.getTime() - start.getTime()) / 86400000);
+}
+
 function formatDeadlineCountdown(daysUntil) {
   if (daysUntil === null || !Number.isFinite(daysUntil)) return "";
   if (daysUntil === 0) return "Expires today";
@@ -439,6 +456,17 @@ function sanitizeHttpUrl(rawUrl) {
   return "";
 }
 
+function extractCleanDomain(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return "";
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = (parsed.hostname || "").toLowerCase().replace(/\.$/, "").replace(/^www\./i, "");
+    return host || rawUrl.trim();
+  } catch (_) {
+    return rawUrl.trim().replace(/^https?:\/\/(?:www\.)?/i, "").split("/")[0];
+  }
+}
+
 function createEl(tag, className = "", text = null) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -477,10 +505,18 @@ const MDI_FALLBACK_PATHS = Object.freeze({
     "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z",
   "mdi:file-pdf-box":
     "M19,3H5C3.89,3 3,3.89 3,5V19C3,20.11 3.89,21 5,21H19C20.11,21 21,20.11 21,19V5C21,3.89 20.11,3 19,3M9.5,11.5C9.5,12.33 8.83,13 8,13H7V15H5.5V9H8C8.83,9 9.5,9.67 9.5,10.5V11.5M14.5,13.5C14.5,14.33 13.83,15 13,15H10.5V9H13C13.83,9 14.5,9.67 14.5,10.5V13.5M18.5,10.5H17V11.5H18.5V13H17V15H15.5V9H18.5V10.5M12,10.5V13.5H13V10.5H12M7,10.5V11.5H8V10.5H7Z",
+  "mdi:phone":
+    "M6.62,10.79C8.06,13.62 10.38,15.94 13.21,17.38L15.41,15.18C15.69,14.9 16.08,14.82 16.43,14.93C17.55,15.3 18.75,15.5 20,15.5A1,1 0 0,1 21,16.5V20A1,1 0 0,1 20,21A17,17 0 0,1 3,4A1,1 0 0,1 4,3H7.5A1,1 0 0,1 8.5,4C8.5,5.25 8.7,6.45 9.07,7.57C9.18,7.92 9.1,8.31 8.82,8.59L6.62,10.79Z",
   "mdi:phone-outline":
     "M20,15.5C18.8,15.5 17.5,15.3 16.4,14.9C16.3,14.9 16.2,14.9 16.1,14.9C15.8,14.9 15.6,15 15.4,15.2L13.2,17.4C10.4,15.9 8,13.6 6.6,10.8L8.8,8.6C9.1,8.3 9.2,7.9 9,7.6C8.7,6.5 8.5,5.2 8.5,4C8.5,3.5 8,3 7.5,3H4C3.5,3 3,3.5 3,4C3,13.4 10.6,21 20,21C20.5,21 21,20.5 21,20V16.5C21,16 20.5,15.5 20,15.5M5,5H6.5C6.6,5.9 6.8,6.8 7,7.6L5.8,8.8C5.4,7.6 5.1,6.3 5,5M19,19C17.7,18.9 16.4,18.6 15.2,18.2L16.4,17C17.2,17.2 18.1,17.4 19,17.4V19Z",
   "mdi:web":
     "M16.36,14C16.44,13.34 16.5,12.68 16.5,12C16.5,11.32 16.44,10.66 16.36,10H19.74C19.9,10.64 20,11.31 20,12C20,12.69 19.9,13.36 19.74,14M14.59,19.56C15.19,18.45 15.65,17.25 15.97,16H18.92C17.96,17.65 16.43,18.93 14.59,19.56M14.34,14H9.66C9.56,13.34 9.5,12.68 9.5,12C9.5,11.32 9.56,10.65 9.66,10H14.34C14.43,10.65 14.5,11.32 14.5,12C14.5,12.68 14.43,13.34 14.34,14M12,19.96C11.17,18.76 10.5,17.43 10.09,16H13.91C13.5,17.43 12.83,18.76 12,19.96M8,8H5.08C6.03,6.34 7.57,5.06 9.4,4.44C8.8,5.55 8.35,6.75 8,8M5.08,16H8C8.35,17.25 8.8,18.45 9.4,19.56C7.57,18.93 6.03,17.65 5.08,16M4.26,14C4.1,13.36 4,12.69 4,12C4,11.31 4.1,10.64 4.26,10H7.64C7.56,10.66 7.5,11.32 7.5,12C7.5,12.68 7.56,13.34 7.64,14M12,4.03C12.83,5.23 13.5,6.57 13.91,8H10.09C10.5,6.57 11.17,5.23 12,4.03M18.92,8H15.97C15.65,6.75 15.19,5.55 14.59,4.44C16.43,5.07 17.96,6.34 18.92,8M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
+  "mdi:calendar-end":
+    "M19,19H5V8H19M16,1V3H8V1H6V3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H18V1M17,12H13V10L9,13.5L13,17V15H17V12Z",
+  "mdi:loading":
+    "M12,4V2A10,10 0 0,0 2,12H4A8,8 0 0,1 12,4Z",
+  "mdi:image-off-outline":
+    "M22.11 21.46L2.39 1.73L1.11 3L3 4.89V19C3 20.11 3.9 21 5 21H19.11L20.84 22.73L22.11 21.46M5 19V6.89L12.11 14L9 17L6.5 14L5 16V19H5M8.82 5L6.82 3H19C20.1 3 21 3.9 21 5V17.18L19 15.18V5H8.82M14.5 11C13.67 11 13 10.33 13 9.5C13 8.67 13.67 8 14.5 8C15.33 8 16 8.67 16 9.5C16 10.33 15.33 11 14.5 11Z",
   "mdi:archive-arrow-down-outline":
     "M20 21H4V10H6V19H18V10H20V21M3 3H21V9H3V3M5 5V7H19V5M10.5 11V14H8L12 18L16 14H13.5V11",
   "mdi:archive-arrow-up-outline":
@@ -1317,6 +1353,8 @@ class PaperTrailElement extends HTMLElement {
     this._viewerNatH = 0;
     this._viewerMode = "fit-all";
     this._viewerRetriedSign = false;
+    this._viewerImgLoaded = false;
+    this._viewerImgError = false;
 
     // Lifecycle timers & observers
     this._layoutRafId = null;
@@ -2971,72 +3009,198 @@ class PaperTrailElement extends HTMLElement {
           white-space: nowrap;
           margin-inline-start: auto;
         }
-        .warranty-status-pill[data-status="active"] {
+        .warranty-status-pill[data-tone="healthy"] {
           color: var(--pt-ok);
           border-color: color-mix(in srgb, var(--pt-ok) 45%, transparent);
           background: color-mix(in srgb, var(--pt-ok) 12%, var(--pt-bg));
         }
-        .warranty-contacts-row {
+        .warranty-status-pill[data-tone="warning"] {
+          color: var(--pt-warn);
+          color: color-mix(in srgb, var(--pt-warn) 82%, var(--pt-text));
+          border-color: color-mix(in srgb, var(--pt-warn) 52%, transparent);
+          background: color-mix(in srgb, var(--pt-warn) 14%, var(--pt-bg));
+        }
+        .warranty-status-pill[data-tone="expired"] {
+          color: var(--pt-danger);
+          border-color: color-mix(in srgb, var(--pt-danger) 45%, transparent);
+          background: color-mix(in srgb, var(--pt-danger) 12%, var(--pt-bg));
+        }
+        .warranty-expiry-block {
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        .warranty-expiry-date-row {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          min-width: 0;
+        }
+        .warranty-expiry-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--pt-muted);
+          flex-shrink: 0;
+          line-height: 1;
+        }
+        .warranty-expiry-icon ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 1;
+        }
+        .warranty-expiry-icon svg {
+          fill: currentColor;
+          display: block;
+        }
+        .warranty-expiry-date {
+          font-size: 13.5px;
+          font-weight: 700;
+          font-variant-numeric: tabular-nums;
+          color: var(--pt-text);
+          line-height: 1.25;
+        }
+        .warranty-expiry-date[data-empty="true"] {
+          font-weight: 500;
+          color: var(--pt-muted);
+          opacity: 0.72;
+        }
+        .warranty-progress-row {
           width: 100%;
           display: flex;
           align-items: center;
-          justify-content: space-between;
-          flex-wrap: wrap;
+          gap: 10px;
+        }
+        .warranty-progress-track {
+          flex: 1;
+          min-width: 0;
+          height: 6px;
+          border-radius: 999px;
+          background: var(--pt-bg);
+          background: color-mix(in srgb, var(--pt-text) 10%, var(--pt-bg));
+          overflow: hidden;
+        }
+        .warranty-progress-track[data-tone="expired"] {
+          background: color-mix(in srgb, var(--pt-danger) 15%, var(--pt-bg));
+        }
+        .warranty-progress-fill {
+          height: 100%;
+          border-radius: 999px;
+          background: var(--pt-ok);
+          transition: width 0.2s ease, background-color 0.2s ease;
+        }
+        .warranty-progress-fill[data-tone="healthy"] {
+          background: var(--pt-ok);
+        }
+        .warranty-progress-fill[data-tone="warning"] {
+          background: var(--pt-warn);
+        }
+        .warranty-progress-fill[data-tone="expired"] {
+          background: var(--pt-danger);
+        }
+        .warranty-progress-fill[data-tone="archived"] {
+          background: var(--pt-muted);
+          opacity: 0.55;
+        }
+        .warranty-days-left {
+          font-size: 11.5px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          color: var(--pt-muted);
+          white-space: nowrap;
+          flex-shrink: 0;
+          text-align: end;
+        }
+        .warranty-days-left[data-tone="warning"] {
+          color: var(--pt-warn);
+          color: color-mix(in srgb, var(--pt-warn) 84%, var(--pt-text));
+        }
+        .warranty-days-left[data-tone="expired"] {
+          color: var(--pt-danger);
+        }
+        .warranty-divider {
+          width: 100%;
+          height: 1px;
+          background: var(--pt-border);
+        }
+        .warranty-support-section {
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        .warranty-support-grid {
+          width: 100%;
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
         }
-        .warranty-call-btn {
-          min-height: 40px;
-          box-sizing: border-box;
-          padding: 7px 12px;
-          gap: 7px;
-          background: var(--pt-bg);
+        .warranty-support-grid[data-count="1"] {
+          grid-template-columns: minmax(0, 1fr);
         }
-        .warranty-call-btn ha-icon {
+        .warranty-support-tile {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          min-width: 0;
+          min-height: 38px;
+          padding: 8px 10px;
+          box-sizing: border-box;
+          border-radius: 8px;
+          background: var(--pt-bg);
+          border: 1px solid var(--pt-border);
+          color: var(--pt-text);
+          text-decoration: none;
+          font-size: 12.5px;
+          font-weight: 500;
+          transition: border-color 0.15s ease, background-color 0.15s ease;
+        }
+        .warranty-support-tile:hover {
+          border-color: var(--pt-primary);
+        }
+        .warranty-support-icon {
           display: inline-flex;
           align-items: center;
           justify-content: center;
           color: var(--pt-primary);
+          flex-shrink: 0;
+          line-height: 1;
           pointer-events: none;
         }
-        .warranty-call-btn svg {
-          fill: var(--pt-primary);
-          display: block;
-          pointer-events: none;
-        }
-        .warranty-web-btn {
-          margin-inline-start: auto;
-        }
-        .warranty-expiry-row {
-          width: 100%;
-          display: flex;
+        .warranty-support-icon ha-icon,
+        .warranty-support-ext ha-icon {
+          display: inline-flex;
           align-items: center;
           justify-content: center;
-          text-align: center;
-          flex-wrap: wrap;
-          gap: 6px;
-          padding-top: 2px;
-          font-size: 12px;
+          line-height: 1;
+        }
+        .warranty-support-icon svg {
+          fill: var(--pt-primary);
+          display: block;
+        }
+        .warranty-support-text {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
           color: var(--pt-text);
         }
-        .warranty-expiry-label {
-          font-size: 10.5px;
-          font-weight: 600;
-          text-transform: uppercase;
-          letter-spacing: 0.03em;
+        .warranty-support-ext {
+          margin-inline-start: auto;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           color: var(--pt-muted);
+          opacity: 0.8;
+          flex-shrink: 0;
+          line-height: 1;
+          pointer-events: none;
         }
-        .warranty-expiry-date {
-          font-weight: 600;
-          color: var(--pt-text);
-        }
-        .warranty-expiry-date[data-empty="true"] {
-          color: var(--pt-muted);
-          opacity: 0.72;
-        }
-        .warranty-expiry-sub {
-          font-size: 11px;
-          font-weight: 600;
-          color: var(--pt-muted);
+        .warranty-support-ext svg {
+          fill: currentColor;
+          display: block;
         }
         .notes-block {
           padding: 10px 12px;
@@ -3205,6 +3369,7 @@ class PaperTrailElement extends HTMLElement {
           height: auto;
         }
         .modal-body.viewer-body {
+          position: relative;
           padding: 8px 10px;
           overflow: hidden;
           display: flex;
@@ -3279,6 +3444,66 @@ class PaperTrailElement extends HTMLElement {
           user-select: none;
           -webkit-user-drag: none;
           pointer-events: none;
+          opacity: 0;
+          transition: opacity 0.14s ease;
+        }
+        .viewer-img[data-loaded="true"] {
+          opacity: 1;
+        }
+        @keyframes pt-spin {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+        .viewer-spinner,
+        .viewer-error-icon {
+          position: absolute;
+          inset: 8px 10px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          pointer-events: none;
+          z-index: 2;
+        }
+        .viewer-spinner[data-visible="false"],
+        .viewer-error-icon[data-visible="false"] {
+          display: none !important;
+        }
+        .viewer-spinner-glyph {
+          box-sizing: border-box;
+          width: 30px;
+          height: 30px;
+          border-radius: 50%;
+          border: 3px solid rgba(3, 169, 244, 0.2);
+          border-color: color-mix(in srgb, var(--pt-primary) 20%, transparent);
+          border-top-color: var(--pt-primary);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--pt-primary);
+          animation: pt-spin 0.75s linear infinite;
+        }
+        .viewer-spinner-glyph ha-icon,
+        .viewer-spinner-glyph svg {
+          display: none;
+        }
+        .viewer-error-icon ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 1;
+        }
+        .viewer-error-icon svg {
+          fill: currentColor;
+          display: block;
+        }
+        .viewer-error-icon {
+          color: var(--pt-muted);
+        }
+        .icon-btn[aria-disabled="true"] {
+          opacity: 0.45;
+          pointer-events: none;
+          cursor: default;
         }
         .viewer-zoom-readout {
           appearance: none;
@@ -4552,15 +4777,36 @@ class PaperTrailElement extends HTMLElement {
     body.appendChild(metaGrid);
 
     // 2. Warranty & After-Service Section:
-    // Top row: Warranty Type pill (left) + Status ("Active"/"Archived") pill (right-aligned)
-    // Middle row: Phone button with MDI icon (left) + Support Website MDI icon button (right-aligned)
-    // Bottom row: Warranty Expiration Date centered across the bottom
+    // 1) Header Row: Warranty Type badge (left) + Status pill (right)
+    // 2) Middle Section: muted mdi:calendar-end + bold expiration date, thin progress bar + remaining days
+    // 3) Bottom Section: subtle divider + SUPPORT label + 2-column (or 100%-width single) sibling tiles
     const safeTel = sanitizeTelHref(purchase.support_phone || "");
     const safeUrl = sanitizeHttpUrl(purchase.support_url || "");
     const wpLabel = purchase.warranty_provider
       ? WARRANTY_PROVIDER_LABELS[purchase.warranty_provider] || purchase.warranty_provider
       : "";
     const isArchived = purchase.status === "archived";
+    const hasExp = Boolean(
+      purchase.warranty_expiration_date &&
+        String(purchase.warranty_expiration_date).trim() !== ""
+    );
+    const warrantyDays = hasExp
+      ? computeDaysUntil(purchase.warranty_expiration_date)
+      : null;
+    const expiringSoonDays = this._getEffectiveExpiringSoonDays();
+
+    let warrantyTone = "healthy";
+    let statusPillText = "Active";
+    if (isArchived) {
+      warrantyTone = "archived";
+      statusPillText = "Archived";
+    } else if (hasExp && warrantyDays !== null && warrantyDays < 0) {
+      warrantyTone = "expired";
+      statusPillText = "Expired";
+    } else if (hasExp && warrantyDays !== null && warrantyDays <= expiringSoonDays) {
+      warrantyTone = "warning";
+      statusPillText = "Active";
+    }
 
     const actionBar = createEl("div", "action-bar");
     actionBar.dataset.role = "warranty-section";
@@ -4573,59 +4819,21 @@ class PaperTrailElement extends HTMLElement {
     );
     warrantyTypePill.dataset.role = "warranty-type-pill";
 
-    const statusPill = createEl(
-      "span",
-      "warranty-status-pill",
-      isArchived ? "Archived" : "Active"
-    );
+    const statusPill = createEl("span", "warranty-status-pill", statusPillText);
     statusPill.dataset.role = "warranty-status-pill";
     statusPill.dataset.status = isArchived ? "archived" : "active";
+    statusPill.dataset.tone = warrantyTone;
 
     warrantyPillsRow.append(warrantyTypePill, statusPill);
     actionBar.appendChild(warrantyPillsRow);
 
-    if (safeTel || safeUrl) {
-      const contactsRow = createEl("div", "warranty-contacts-row");
-      contactsRow.dataset.role = "warranty-contacts";
-      if (safeTel) {
-        const callLabel = `Call ${purchase.support_phone}`;
-        const callLink = createEl("a", "btn-secondary warranty-call-btn");
-        callLink.href = safeTel;
-        callLink.dataset.haptic = "light";
-        callLink.dataset.role = "warranty-call-link";
-        callLink.setAttribute("aria-label", callLabel);
-        callLink.title = callLabel;
-        callLink.append(
-          createMdiIcon("mdi:phone-outline", 17),
-          createEl("span", "", purchase.support_phone)
-        );
-        contactsRow.appendChild(callLink);
-      }
-      if (safeUrl) {
-        const urlLink = createEl("a", "icon-btn icon-btn-secondary warranty-web-btn");
-        urlLink.href = safeUrl;
-        urlLink.target = "_blank";
-        urlLink.rel = "noopener noreferrer";
-        urlLink.dataset.haptic = "light";
-        urlLink.dataset.role = "warranty-web-link";
-        urlLink.setAttribute("aria-label", "Open support website");
-        urlLink.title = "Open support website";
-        urlLink.appendChild(createMdiIcon("mdi:web", 20));
-        contactsRow.appendChild(urlLink);
-      }
-      actionBar.appendChild(contactsRow);
-    }
+    const expiryBlock = createEl("div", "warranty-expiry-block");
+    expiryBlock.dataset.role = "warranty-expiry";
 
-    const warrantyDays = purchase.warranty_expiration_date
-      ? computeDaysUntil(purchase.warranty_expiration_date)
-      : null;
-    const expiryRow = createEl("div", "warranty-expiry-row");
-    expiryRow.dataset.role = "warranty-expiry";
-    expiryRow.appendChild(createEl("span", "warranty-expiry-label", "Warranty Expires"));
-    const hasExp = Boolean(
-      purchase.warranty_expiration_date &&
-        String(purchase.warranty_expiration_date).trim() !== ""
-    );
+    const expiryDateRow = createEl("div", "warranty-expiry-date-row");
+    const expiryIconWrap = createEl("span", "warranty-expiry-icon");
+    expiryIconWrap.title = "Warranty expiration date";
+    expiryIconWrap.appendChild(createMdiIcon("mdi:calendar-end", 17));
     const expiryDateSpan = createEl(
       "span",
       "warranty-expiry-date",
@@ -4634,13 +4842,112 @@ class PaperTrailElement extends HTMLElement {
     if (!hasExp) {
       expiryDateSpan.dataset.empty = "true";
     }
-    expiryRow.appendChild(expiryDateSpan);
-    if (hasExp && warrantyDays !== null && !isArchived) {
-      expiryRow.appendChild(
-        createEl("span", "warranty-expiry-sub", `\u00B7 ${formatDeadlineCountdown(warrantyDays)}`)
+    expiryDateRow.append(expiryIconWrap, expiryDateSpan);
+    expiryBlock.appendChild(expiryDateRow);
+
+    if (hasExp && warrantyDays !== null) {
+      const progressRow = createEl("div", "warranty-progress-row");
+      progressRow.dataset.role = "warranty-progress-row";
+
+      const totalSpanDays = computeDaysBetweenIsoDates(
+        purchase.purchase_date,
+        purchase.warranty_expiration_date
       );
+      let fillPct = 0;
+      if (warrantyDays >= 0) {
+        const denom =
+          totalSpanDays !== null && totalSpanDays > 0
+            ? totalSpanDays
+            : Math.max(365, warrantyDays || 365);
+        const rawPct = (warrantyDays / denom) * 100;
+        fillPct =
+          warrantyDays === 0
+            ? 4
+            : Math.max(5, Math.min(100, Math.round(rawPct * 10) / 10));
+      }
+
+      const track = createEl("div", "warranty-progress-track");
+      track.dataset.tone = warrantyTone;
+      track.setAttribute("role", "progressbar");
+      track.setAttribute("aria-label", "Warranty remaining");
+      track.setAttribute("aria-valuemin", "0");
+      track.setAttribute("aria-valuemax", "100");
+      track.setAttribute(
+        "aria-valuenow",
+        String(warrantyDays < 0 ? 0 : Math.round(fillPct))
+      );
+
+      const fill = createEl("div", "warranty-progress-fill");
+      fill.dataset.role = "warranty-progress-fill";
+      fill.dataset.tone = warrantyTone;
+      fill.style.width = warrantyDays < 0 ? "6px" : `${fillPct}%`;
+      track.appendChild(fill);
+
+      const remainingDays = Math.max(0, warrantyDays);
+      const daysSpan = createEl("span", "warranty-days-left", `${remainingDays}d`);
+      daysSpan.dataset.role = "warranty-days-left";
+      daysSpan.dataset.tone = warrantyTone;
+
+      progressRow.append(track, daysSpan);
+      expiryBlock.appendChild(progressRow);
     }
-    actionBar.appendChild(expiryRow);
+    actionBar.appendChild(expiryBlock);
+
+    if (safeTel || safeUrl) {
+      const divider = createEl("div", "warranty-divider");
+      divider.dataset.role = "warranty-divider";
+      actionBar.appendChild(divider);
+
+      const supportSection = createEl("div", "warranty-support-section");
+      supportSection.dataset.role = "warranty-contacts";
+      supportSection.appendChild(createEl("div", "meta-label", "SUPPORT"));
+
+      const supportGrid = createEl("div", "warranty-support-grid");
+      supportGrid.dataset.role = "warranty-support-grid";
+      supportGrid.dataset.count = safeTel && safeUrl ? "2" : "1";
+
+      if (safeTel) {
+        const phoneText = String(purchase.support_phone || "").trim();
+        const callLabel = `Call ${phoneText}`;
+        const callTile = createEl("a", "warranty-support-tile");
+        callTile.href = safeTel;
+        callTile.dataset.haptic = "light";
+        callTile.dataset.role = "warranty-call-link";
+        callTile.setAttribute("aria-label", callLabel);
+        callTile.title = phoneText;
+
+        const phoneIcon = createEl("span", "warranty-support-icon");
+        phoneIcon.appendChild(createMdiIcon("mdi:phone", 17));
+        const phoneVal = createEl("span", "warranty-support-text", phoneText);
+        callTile.append(phoneIcon, phoneVal);
+        supportGrid.appendChild(callTile);
+      }
+
+      if (safeUrl) {
+        const cleanDomain = extractCleanDomain(safeUrl);
+        const webLabel = `Open ${cleanDomain}`;
+        const webTile = createEl("a", "warranty-support-tile");
+        webTile.href = safeUrl;
+        webTile.target = "_blank";
+        webTile.rel = "noopener noreferrer";
+        webTile.dataset.haptic = "light";
+        webTile.dataset.role = "warranty-web-link";
+        webTile.setAttribute("aria-label", webLabel);
+        webTile.title = safeUrl;
+
+        const webIcon = createEl("span", "warranty-support-icon");
+        webIcon.appendChild(createMdiIcon("mdi:web", 17));
+        const webDomainSpan = createEl("span", "warranty-support-text", cleanDomain);
+        const extIcon = createEl("span", "warranty-support-ext");
+        extIcon.appendChild(createMdiIcon("mdi:open-in-new", 14));
+        webTile.append(webIcon, webDomainSpan, extIcon);
+        supportGrid.appendChild(webTile);
+      }
+
+      supportSection.appendChild(supportGrid);
+      actionBar.appendChild(supportSection);
+    }
+
     body.appendChild(actionBar);
 
     // 3. Notes Block
@@ -5222,6 +5529,8 @@ class PaperTrailElement extends HTMLElement {
     this._viewerNatH = 0;
     this._viewerMode = "fit-all";
     this._viewerRetriedSign = false;
+    this._viewerImgLoaded = false;
+    this._viewerImgError = false;
     this._viewerSignedUrl = resolveBackendPath(att.signed_url || "", this._hass);
     this._viewerSignedDownloadUrl = resolveBackendPath(
       att.signed_download_url || att.signed_url || "",
@@ -5264,15 +5573,18 @@ class PaperTrailElement extends HTMLElement {
           this._viewerSignedDownloadUrl = resolveBackendPath(rawDownloadUrl, this._hass);
         }
         if (forceRender || !hadUrl) {
+          if (forceRender) {
+            this._viewerImgLoaded = false;
+            this._viewerImgError = false;
+          }
           this._renderViewerModal();
         } else {
-          const openLink = this.shadowRoot?.querySelector('[data-role="viewer-open-link"]');
-          if (openLink && this._viewerSignedUrl) {
-            openLink.href = this._viewerSignedUrl;
-          }
           const dlLink = this.shadowRoot?.querySelector('[data-role="viewer-download-link"]');
-          if (dlLink && (this._viewerSignedDownloadUrl || this._viewerSignedUrl)) {
-            dlLink.href = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
+          const nextDlHref = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
+          if (dlLink && nextDlHref) {
+            dlLink.href = nextDlHref;
+            dlLink.removeAttribute("aria-disabled");
+            dlLink.removeAttribute("tabindex");
           }
         }
       }
@@ -5291,6 +5603,8 @@ class PaperTrailElement extends HTMLElement {
     this._viewerNatW = 0;
     this._viewerNatH = 0;
     this._viewerMode = "fit-all";
+    this._viewerImgLoaded = false;
+    this._viewerImgError = false;
     const layer = this.shadowRoot?.querySelector('[data-role="viewer-modal"]');
     if (layer) {
       layer.dataset.open = "false";
@@ -5359,7 +5673,7 @@ class PaperTrailElement extends HTMLElement {
     }
   }
 
-  _bindViewerGestures(canvas, img) {
+  _bindViewerGestures(canvas, img, spinner = null, errorIcon = null) {
     const activePointers = new Map();
     let pinchPrevDist = 0;
     let pinchPrevMid = null;
@@ -5491,13 +5805,22 @@ class PaperTrailElement extends HTMLElement {
       { passive: false }
     );
 
-    // Initialize exact natural receipt dimensions as soon as image decodes
+    // Initialize exact natural receipt dimensions and hide spinner as soon as image decodes
     const initFromNaturalSize = () => {
       const natW = img.naturalWidth || 0;
       const natH = img.naturalHeight || 0;
       if (!natW || !natH) return;
       this._viewerNatW = natW;
       this._viewerNatH = natH;
+      this._viewerImgLoaded = true;
+      this._viewerImgError = false;
+      img.dataset.loaded = "true";
+      if (spinner) {
+        spinner.dataset.visible = "false";
+      }
+      if (errorIcon) {
+        errorIcon.dataset.visible = "false";
+      }
       const scales = this._computeViewerFitScales(canvas, natW, natH);
       this._viewerFitScale = scales.fitAllScale;
       this._viewerFitWidthScale = scales.fitWidthScale;
@@ -5573,11 +5896,11 @@ class PaperTrailElement extends HTMLElement {
         dlLink.appendChild(createMdiIcon("mdi:download", 24));
         pdfBody.append(pdfIconTile, pdfMeta, dlLink);
       } else {
-        pdfBody.append(
-          pdfIconTile,
-          pdfMeta,
-          createEl("div", "viewer-pdf-meta", "Generating signed download link...")
-        );
+        const pdfSpinner = createEl("div", "viewer-spinner-glyph");
+        pdfSpinner.setAttribute("role", "status");
+        pdfSpinner.setAttribute("aria-label", "Loading download link");
+        pdfSpinner.appendChild(createMdiIcon("mdi:loading", 26));
+        pdfBody.append(pdfIconTile, pdfMeta, pdfSpinner);
       }
 
       sheet.append(header, pdfBody);
@@ -5589,28 +5912,53 @@ class PaperTrailElement extends HTMLElement {
     const canvas = createEl("div", "viewer-canvas");
     canvas.dataset.role = "viewer-canvas";
 
-    if (!this._viewerSignedUrl) {
-      const stage = createEl("div", "viewer-stage");
-      stage.appendChild(createEl("span", "", "Generating signed document link..."));
-      canvas.appendChild(stage);
-    } else {
+    const spinner = createEl("div", "viewer-spinner");
+    spinner.dataset.role = "viewer-spinner";
+    spinner.dataset.visible =
+      !this._viewerImgLoaded && !this._viewerImgError ? "true" : "false";
+    spinner.setAttribute("role", "status");
+    spinner.setAttribute("aria-label", "Loading image");
+    const spinnerGlyph = createEl("div", "viewer-spinner-glyph");
+    spinnerGlyph.appendChild(createMdiIcon("mdi:loading", 28));
+    spinner.appendChild(spinnerGlyph);
+
+    const errorIcon = createEl("div", "viewer-error-icon");
+    errorIcon.dataset.role = "viewer-error-icon";
+    errorIcon.dataset.visible = this._viewerImgError ? "true" : "false";
+    errorIcon.setAttribute("role", "img");
+    errorIcon.setAttribute("aria-label", "Image unavailable");
+    errorIcon.title = "Image unavailable";
+    errorIcon.appendChild(createMdiIcon("mdi:image-off-outline", 28));
+
+    if (this._viewerSignedUrl) {
       const stage = createEl("div", "viewer-stage");
       const img = createEl("img", "viewer-img");
       img.dataset.role = "viewer-img";
+      img.dataset.loaded = this._viewerImgLoaded ? "true" : "false";
       img.draggable = false;
       img.src = this._viewerSignedUrl;
       img.alt = displayName;
       img.addEventListener("error", () => {
         if (!this._viewerRetriedSign) {
           this._viewerRetriedSign = true;
+          this._viewerImgLoaded = false;
+          this._viewerImgError = false;
+          spinner.dataset.visible = "true";
+          errorIcon.dataset.visible = "false";
           this._refreshViewerSignedUrl({ forceRender: true });
+        } else {
+          this._viewerImgLoaded = false;
+          this._viewerImgError = true;
+          img.dataset.loaded = "false";
+          spinner.dataset.visible = "false";
+          errorIcon.dataset.visible = "true";
         }
       });
       stage.appendChild(img);
       canvas.appendChild(stage);
-      this._bindViewerGestures(canvas, img);
+      this._bindViewerGestures(canvas, img, spinner, errorIcon);
     }
-    body.appendChild(canvas);
+    body.append(canvas, spinner, errorIcon);
 
     const footer = createEl("div", "modal-footer");
     const left = createEl("div", "attachment-actions");
@@ -5706,18 +6054,23 @@ class PaperTrailElement extends HTMLElement {
     left.append(zoomOutBtn, zoomReadout, zoomInBtn, fitWidthBtn, fitPageBtn);
 
     const right = createEl("div", "attachment-actions");
-    if (this._viewerSignedUrl) {
-      const openLink = createEl("a", "icon-btn icon-btn-primary");
-      openLink.dataset.role = "viewer-open-link";
-      openLink.href = this._viewerSignedUrl;
-      openLink.target = "_blank";
-      openLink.rel = "noopener noreferrer";
-      openLink.dataset.haptic = "light";
-      openLink.setAttribute("aria-label", "Open or download document");
-      openLink.title = "Open or download document";
-      openLink.appendChild(createMdiIcon("mdi:open-in-new", 21));
-      right.appendChild(openLink);
+    const downloadHref = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
+    const dlLink = createEl("a", "icon-btn icon-btn-primary");
+    dlLink.dataset.role = "viewer-download-link";
+    dlLink.setAttribute("download", displayName);
+    dlLink.target = "_blank";
+    dlLink.rel = "noopener noreferrer";
+    dlLink.dataset.haptic = "light";
+    dlLink.setAttribute("aria-label", `Download ${displayName}`);
+    dlLink.title = `Download ${displayName}`;
+    dlLink.appendChild(createMdiIcon("mdi:download", 21));
+    if (downloadHref) {
+      dlLink.href = downloadHref;
+    } else {
+      dlLink.setAttribute("aria-disabled", "true");
+      dlLink.tabIndex = -1;
     }
+    right.appendChild(dlLink);
 
     footer.append(left, right);
     sheet.append(header, body, footer);
