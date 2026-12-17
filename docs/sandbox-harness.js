@@ -817,6 +817,14 @@ async function bootstrap() {
 
     const events = [];
     for (const p of active) {
+      if (p.purchase_date) {
+        events.push({
+          date: p.purchase_date,
+          dateType: "purchase_date",
+          purchaseName: `Purchased: ${p.name}`,
+          filename: p.retailer ? `Purchase Date (${p.retailer})` : "Purchase Date",
+        });
+      }
       if (p.warranty_expiration_date) {
         events.push({
           date: p.warranty_expiration_date,
@@ -841,12 +849,13 @@ async function bootstrap() {
     if (events.length === 0) {
       const empty = document.createElement("p");
       empty.className = "sbx-note";
-      empty.textContent = "No active deadlines scheduled.";
+      empty.textContent = "No active calendar events scheduled.";
       deadlineList.appendChild(empty);
       return;
     }
 
     const typeLabels = {
+      purchase_date: "Purchased",
       return_window: "Return Window",
       manufacturer_warranty: "Warranty",
       extended_warranty: "Extended",

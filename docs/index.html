@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Paper Trail — Interactive Home Assistant Demo</title>
-  <meta name="description" content="Offline interactive Home Assistant demo for Paper Trail Purchase File Cabinet (v1.0.3) with simulated household storage, document previews, PDF downloads, calendar.paper_trail deadlines, and Admin/Member ACLs." />
+  <meta name="description" content="Offline interactive Home Assistant demo for Paper Trail Purchase File Cabinet (v1.0.5) with simulated household storage, collapsible documents, dirty-aware attachment editing, calendar.paper_trail events, and Admin/Member ACLs." />
   <style>
     :root,
     html[data-ha-theme="light"] {
@@ -502,7 +502,7 @@
       </span>
       <div class="sbx-title-wrap">
         <h1 class="sbx-title">Paper Trail</h1>
-        <span class="sbx-pill">v1.0.3</span>
+        <span class="sbx-pill">v1.0.5</span>
         <span class="sbx-pill" data-kind="integration">Offline Interactive Demo</span>
       </div>
     </div>
@@ -607,10 +607,10 @@
 
         <div class="sbx-box">
           <div class="sbx-box-title">
-            <span>`calendar.paper_trail` Deadlines</span>
+            <span>`calendar.paper_trail` Events</span>
           </div>
           <p class="sbx-note">
-            Active purchase attachments with expiration dates automatically appear on <code>calendar.paper_trail</code> for offset automations.
+            Active purchase dates, warranty expirations, and dated attachments automatically appear on <code>calendar.paper_trail</code> with cross-referenced deadlines for offset automations.
           </p>
           <div class="sbx-deadline-list" id="sbx-deadline-list"></div>
         </div>

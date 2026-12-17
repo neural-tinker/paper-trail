@@ -49,29 +49,95 @@ def _append_purchase_context_lines(lines: list[str], purchase: dict[str, Any]) -
         lines.append(f"Support URL: {purchase['support_url']}")
 
 
-def _build_purchase_warranty_description(purchase: dict[str, Any]) -> str:
-    """Build structured multi-line description for a purchase warranty expiration event."""
+def _collect_associated_milestones(
+    purchase: dict[str, Any],
+) -> tuple[
+    dt.date | None,
+    str,
+    list[tuple[dt.date, str, str, dict[str, Any]]],
+    list[tuple[dt.date, str, str]],
+]:
+    """Extract primary warranty, dated attachments, and sorted associated milestone lines."""
+    pid = str(purchase.get("id") or "")
+
+    w_exp_date: dt.date | None = None
+    wp_key = str(purchase.get("warranty_provider") or "").strip()
+    w_label = _WARRANTY_SUMMARY_BY_PROVIDER.get(wp_key, "Warranty Expiration")
+    raw_w_exp = purchase.get("warranty_expiration_date")
+    if isinstance(raw_w_exp, str) and raw_w_exp.strip():
+        try:
+            w_exp_date = dt.date.fromisoformat(raw_w_exp.strip())
+        except ValueError:
+            w_exp_date = None
+
+    milestones: list[tuple[dt.date, str, str]] = []
+    if w_exp_date is not None:
+        milestones.append(
+            (w_exp_date, f"{pid}:warranty", f"{w_label}: {w_exp_date.isoformat()}")
+        )
+
+    dated_attachments: list[tuple[dt.date, str, str, dict[str, Any]]] = []
+    for attachment in purchase.get("attachments") or []:
+        if not isinstance(attachment, dict):
+            continue
+        raw_exp = attachment.get("expiration_date")
+        if not isinstance(raw_exp, str) or not raw_exp.strip():
+            continue
+        try:
+            exp_date = dt.date.fromisoformat(raw_exp.strip())
+        except ValueError:
+            continue
+
+        date_type_key = str(attachment.get("date_type") or "other")
+        date_label = DATE_TYPE_LABELS.get(date_type_key, "Other")
+        doc_type_key = str(attachment.get("doc_type") or "other")
+        doc_label = DOC_TYPE_LABELS.get(doc_type_key, "Document")
+        orig_name = str(attachment.get("original_filename") or "").strip()
+        aid = str(attachment.get("id") or "")
+        att_uid = f"{pid}:{aid}"
+
+        detail_suffix = (
+            f" ({doc_label}: {orig_name})" if orig_name else f" ({doc_label})"
+        )
+        milestones.append(
+            (exp_date, att_uid, f"{date_label}: {exp_date.isoformat()}{detail_suffix}")
+        )
+        dated_attachments.append((exp_date, date_label, att_uid, attachment))
+
+    milestones.sort(key=lambda item: (item[0], item[2].casefold(), item[1]))
+    return w_exp_date, w_label, dated_attachments, milestones
+
+
+def _build_calendar_event_description(
+    purchase: dict[str, Any],
+    milestones: list[tuple[dt.date, str, str]],
+    *,
+    current_uid: str,
+    attachment: dict[str, Any] | None = None,
+) -> str:
+    """Build structured multi-line description with cross-referenced associated dates."""
     lines: list[str] = []
+    if attachment is not None:
+        doc_type_key = str(attachment.get("doc_type") or "other")
+        doc_label = DOC_TYPE_LABELS.get(doc_type_key, "Document")
+        orig_name = str(attachment.get("original_filename") or "").strip()
+        if orig_name:
+            lines.append(f"Attachment: {doc_label} ({orig_name})")
+        else:
+            lines.append(f"Attachment: {doc_label}")
+
     _append_purchase_context_lines(lines, purchase)
+
+    other_dates = [
+        line_text for (_m_date, m_uid, line_text) in milestones if m_uid != current_uid
+    ]
+    if other_dates:
+        lines.append("Associated Dates:")
+        for line_text in other_dates:
+            lines.append(f"- {line_text}")
+
     if purchase.get("notes"):
         lines.append(f"Notes: {purchase['notes']}")
-    return "\n".join(lines)
-
-
-def _build_event_description(
-    purchase: dict[str, Any], attachment: dict[str, Any]
-) -> str:
-    """Build structured multi-line description for an attachment deadline calendar event."""
-    lines: list[str] = []
-    doc_type_key = str(attachment.get("doc_type") or "other")
-    doc_label = DOC_TYPE_LABELS.get(doc_type_key, "Document")
-    orig_name = str(attachment.get("original_filename") or "").strip()
-    if orig_name:
-        lines.append(f"Attachment: {doc_label} ({orig_name})")
-    else:
-        lines.append(f"Attachment: {doc_label}")
-
-    _append_purchase_context_lines(lines, purchase)
     return "\n".join(lines)
 
 
@@ -84,49 +150,61 @@ def build_active_calendar_events(store: PaperTrailStore) -> list[CalendarEvent]:
         purchase_name = str(purchase.get("name") or "Purchase").strip()
         pid = str(purchase.get("id") or "")
 
-        raw_w_exp = purchase.get("warranty_expiration_date")
-        if isinstance(raw_w_exp, str) and raw_w_exp.strip():
+        w_exp_date, w_label, dated_attachments, milestones = (
+            _collect_associated_milestones(purchase)
+        )
+
+        raw_p_date = purchase.get("purchase_date")
+        if isinstance(raw_p_date, str) and raw_p_date.strip():
             try:
-                w_exp_date = dt.date.fromisoformat(raw_w_exp.strip())
+                p_date = dt.date.fromisoformat(raw_p_date.strip())
             except ValueError:
-                w_exp_date = None
-            if w_exp_date is not None:
-                wp_key = str(purchase.get("warranty_provider") or "").strip()
-                w_label = _WARRANTY_SUMMARY_BY_PROVIDER.get(
-                    wp_key, "Warranty Expiration"
-                )
+                p_date = None
+            if p_date is not None:
+                purchase_uid = f"{pid}:purchase"
                 events.append(
                     CalendarEvent(
-                        start=w_exp_date,
-                        end=w_exp_date + dt.timedelta(days=1),
-                        summary=f"{w_label}: {purchase_name}",
-                        description=_build_purchase_warranty_description(purchase),
-                        uid=f"{pid}:warranty",
+                        start=p_date,
+                        end=p_date + dt.timedelta(days=1),
+                        summary=f"Purchased: {purchase_name}",
+                        description=_build_calendar_event_description(
+                            purchase,
+                            milestones,
+                            current_uid=purchase_uid,
+                        ),
+                        uid=purchase_uid,
                     )
                 )
 
-        for attachment in purchase.get("attachments") or []:
-            if not isinstance(attachment, dict):
-                continue
-            raw_exp = attachment.get("expiration_date")
-            if not isinstance(raw_exp, str) or not raw_exp.strip():
-                continue
-            try:
-                exp_date = dt.date.fromisoformat(raw_exp.strip())
-            except ValueError:
-                continue
+        if w_exp_date is not None:
+            warranty_uid = f"{pid}:warranty"
+            events.append(
+                CalendarEvent(
+                    start=w_exp_date,
+                    end=w_exp_date + dt.timedelta(days=1),
+                    summary=f"{w_label}: {purchase_name}",
+                    description=_build_calendar_event_description(
+                        purchase,
+                        milestones,
+                        current_uid=warranty_uid,
+                    ),
+                    uid=warranty_uid,
+                )
+            )
 
-            date_type_key = str(attachment.get("date_type") or "other")
-            date_label = DATE_TYPE_LABELS.get(date_type_key, "Other")
-            aid = str(attachment.get("id") or "")
-
+        for exp_date, date_label, att_uid, attachment in dated_attachments:
             events.append(
                 CalendarEvent(
                     start=exp_date,
                     end=exp_date + dt.timedelta(days=1),
                     summary=f"{date_label}: {purchase_name}",
-                    description=_build_event_description(purchase, attachment),
-                    uid=f"{pid}:{aid}",
+                    description=_build_calendar_event_description(
+                        purchase,
+                        milestones,
+                        current_uid=att_uid,
+                        attachment=attachment,
+                    ),
+                    uid=att_uid,
                 )
             )
 

@@ -4,6 +4,15 @@ All notable changes to **Paper Trail** (`paper-trail` / `custom_components/paper
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.5] - 2026-12-17
+
+### Added
+- **Up-Front Purchase Date Calendar Events & Live Cross-Referenced Deadlines (`calendar.paper_trail`)**: Emits all-day `Purchased: <Item>` events (`uid="<purchase_id>:purchase"`) alongside primary warranty and dated attachment deadlines on active purchases, dynamically cross-referencing every sibling deadline under `Associated Dates:` whenever dates or attachments are added, edited, cleared, or deleted.
+- **Collapsible Boxed `DOCUMENTS` Section**: Wraps Purchase Detail attachments in a boxed `DOCUMENTS` section (collapsed by default on modal open) with a far-left `mdi:chevron-down` chevron, `mdi:file-document-multiple-outline`, `.meta-label` typography matching `SUPPORT`, a live file count badge, and a right-aligned `mdi:file-plus-outline` Add File button that auto-expands the section.
+
+### Changed
+- **Dirty-Aware Inline Attachment Edit Action**: Inline attachment editing now starts with a dark secondary `mdi:arrow-u-left-top` Return button that closes without WebSocket calls when unmodified, transitioning live to a primary blue `mdi:content-save-outline` Save button as soon as metadata changes (and reverting if restored).
+
 ## [1.0.4] - 2026-12-17
 
 ### Added

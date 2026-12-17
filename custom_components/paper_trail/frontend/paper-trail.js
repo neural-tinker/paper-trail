@@ -1,6 +1,6 @@
 /*!
  * Paper Trail (paper-trail)
- * @version 1.0.4
+ * @version 1.0.5
  * @author neural-tinker
  * @license MIT
  * Copyright (c) 2026 neural-tinker
@@ -12,7 +12,7 @@ const EDITOR_TAG = `${CARD_TAG}-editor`;
 const ALIAS_CARD_TAG = "paper-trail-card";
 const ALIAS_EDITOR_TAG = `${ALIAS_CARD_TAG}-editor`;
 const CARD_TITLE = "Paper Trail";
-const CARD_VERSION = "1.0.4";
+const CARD_VERSION = "1.0.5";
 const CARD_DESCRIPTION =
   "Digital purchase file cabinet for household receipts, manuals, warranties, and after-service lookup.";
 const CARD_PREFIX = "paper_trail";
@@ -531,6 +531,12 @@ const MDI_FALLBACK_PATHS = Object.freeze({
     "M20 2H4C2.9 2 2 2.9 2 4V20C2 21.1 2.9 22 4 22H20C21.1 22 22 21.1 22 20V4C22 2.9 21.1 2 20 2M20 20H4V4H20V20M6 6H11V8H8V11H6V6M18 18H13V16H16V13H18V18M18 11H16V8H13V6H18V11M8 13V16H11V18H6V13H8Z",
   "mdi:open-in-new":
     "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
+  "mdi:chevron-down":
+    "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+  "mdi:file-document-multiple-outline":
+    "M16,0H8C6.9,0 6,0.9 6,2V18C6,19.1 6.9,20 8,20H20C21.1,20 22,19.1 22,18V6L16,0M20,18H8V2H15V7H20V18M4,4V22H20V24H4C2.9,24 2,23.1 2,22V4H4M10,10V12H18V10H10M10,14V16H15V14H10Z",
+  "mdi:arrow-u-left-top":
+    "M20,13.5C20,17.09 17.09,20 13.5,20H6V18H13.5C16,18 18,16 18,13.5C18,11 16,9 13.5,9H7.83L10.91,12.09L9.5,13.5L4,8L9.5,2.5L10.92,3.91L7.83,7H13.5C17.09,7 20,9.91 20,13.5Z",
 });
 
 function createMdiIcon(icon, sizePx = 21) {
@@ -1333,7 +1339,8 @@ class PaperTrailElement extends HTMLElement {
     this._purchaseFormSaving = false;
     this._purchaseFormDraft = null;
 
-    // Upload form state inside detail modal
+    // Documents & upload form state inside detail modal
+    this._documentsExpanded = false;
     this._uploadPanelOpen = false;
     this._uploadError = "";
     this._uploadBusy = false;
@@ -1765,6 +1772,18 @@ class PaperTrailElement extends HTMLElement {
       return;
     }
 
+    const openDrawer = this.shadowRoot?.querySelector(
+      '.settings-drawer[data-open="true"]'
+    );
+    if (
+      openDrawer &&
+      typeof openDrawer.matches === "function" &&
+      openDrawer.matches(":focus-within") &&
+      viewport.style.height
+    ) {
+      return;
+    }
+
     viewport.style.height = "";
 
     if (this.isConnected && typeof window !== "undefined" && window.innerHeight > 0) {
@@ -1977,7 +1996,6 @@ class PaperTrailElement extends HTMLElement {
 
     this._syncSettingsGearVisibility();
     this._renderCabinetContent();
-    this._refreshDatalists();
     if (this._activePurchaseId) {
       this._renderDetailModal({ fromBackendPush: true });
     }
@@ -3212,16 +3230,93 @@ class PaperTrailElement extends HTMLElement {
           white-space: pre-wrap;
           word-break: break-word;
         }
-        .section-heading-row {
+        .documents-section {
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 10px;
+          padding: 10px 12px;
+          border-radius: 9px;
+          background: var(--pt-surface);
+          border: 1px solid var(--pt-border);
+          box-sizing: border-box;
+        }
+        .documents-header-row {
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 8px;
+          min-width: 0;
         }
-        .section-heading {
-          font-size: 13px;
-          font-weight: 600;
+        .documents-toggle-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--pt-muted);
+          padding: 4px 2px;
+          margin: 0;
+          border-radius: 7px;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          cursor: pointer;
+          flex: 1;
+          min-width: 0;
+          text-align: start;
+        }
+        .documents-toggle-btn:hover {
           color: var(--pt-text);
+        }
+        .documents-toggle-btn:hover .meta-label {
+          color: var(--pt-text);
+        }
+        .documents-chevron,
+        .documents-title-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          line-height: 1;
+          color: var(--pt-muted);
+          pointer-events: none;
+        }
+        .documents-title-icon {
+          color: var(--pt-icon);
+        }
+        .documents-chevron {
+          transition: transform 0.16s ease, color 0.15s ease;
+        }
+        .documents-section[data-collapsed="true"] .documents-chevron {
+          transform: rotate(-90deg);
+        }
+        .documents-chevron ha-icon,
+        .documents-title-icon ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 1;
+        }
+        .documents-chevron svg,
+        .documents-title-icon svg {
+          fill: currentColor;
+          display: block;
+        }
+        .documents-body {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .documents-section[data-collapsed="true"] .documents-body {
+          display: none;
+        }
+        .documents-empty {
+          padding: 9px 11px;
+          border-radius: 8px;
+          background: var(--pt-bg);
+          border: 1px solid var(--pt-border);
+          font-size: 12px;
+          color: var(--pt-muted);
+          line-height: 1.4;
         }
         .attachments-list {
           display: flex;
@@ -3232,7 +3327,7 @@ class PaperTrailElement extends HTMLElement {
           border: 1px solid var(--pt-border);
           border-radius: 9px;
           padding: 9px 11px;
-          background: var(--pt-surface);
+          background: var(--pt-bg);
           display: flex;
           flex-direction: column;
           gap: 8px;
@@ -3297,6 +3392,48 @@ class PaperTrailElement extends HTMLElement {
         .form-field.full {
           grid-column: 1 / -1;
         }
+        .retailer-combo-wrap {
+          position: relative;
+          min-width: 0;
+        }
+        .retailer-suggestions {
+          display: none;
+          position: absolute;
+          top: calc(100% + 4px);
+          inset-inline: 0;
+          z-index: 16;
+          max-height: 168px;
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          border-radius: 8px;
+          border: 1px solid var(--pt-border);
+          background: var(--pt-bg);
+          box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+          padding: 4px;
+          flex-direction: column;
+          gap: 2px;
+        }
+        .retailer-suggestions[data-open="true"] {
+          display: flex;
+        }
+        .retailer-suggestion-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--pt-text);
+          font-size: 12.5px;
+          font-weight: 500;
+          text-align: start;
+          padding: 6px 9px;
+          border-radius: 6px;
+          cursor: pointer;
+          width: 100%;
+          box-sizing: border-box;
+        }
+        .retailer-suggestion-btn:hover {
+          background: var(--pt-surface);
+          color: var(--pt-primary);
+        }
         .form-label {
           font-size: 11.5px;
           font-weight: 600;
@@ -3332,7 +3469,7 @@ class PaperTrailElement extends HTMLElement {
           padding: 10px 12px;
           border-radius: 9px;
           border: 1px solid var(--pt-primary);
-          background: var(--pt-surface);
+          background: var(--pt-bg);
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -3580,7 +3717,7 @@ class PaperTrailElement extends HTMLElement {
         .settings-drawer {
           position: absolute;
           top: 0;
-          inset-inline-end: 0;
+          inset-inline-end: -340px;
           bottom: 0;
           z-index: 15;
           width: min(320px, 90%);
@@ -3594,15 +3731,16 @@ class PaperTrailElement extends HTMLElement {
           box-shadow: none;
           pointer-events: none;
           visibility: hidden;
-          transform: translateX(102%);
-          transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.22s;
+          transform: none;
+          transition: inset-inline-end 0.22s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.22s;
         }
         .settings-drawer[data-open="true"] {
-          transform: translateX(0);
+          inset-inline-end: 0;
+          transform: none;
           box-shadow: -8px 0 28px rgba(0, 0, 0, 0.2);
           pointer-events: auto;
           visibility: visible;
-          transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0s;
+          transition: inset-inline-end 0.22s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0s;
         }
         .drawer-header {
           display: flex;
@@ -3641,6 +3779,8 @@ class PaperTrailElement extends HTMLElement {
         .drawer-body {
           flex: 1;
           overflow-y: auto;
+          -webkit-overflow-scrolling: touch;
+          overscroll-behavior: contain;
           padding: 12px 14px 16px;
         }
       </style>
@@ -3751,8 +3891,6 @@ class PaperTrailElement extends HTMLElement {
 
           <!-- Document Viewer Lightbox Modal -->
           <div class="modal-layer" data-role="viewer-modal" data-z="top" data-open="false"></div>
-
-          <datalist id="pt-retailers-list" data-role="retailers-datalist"></datalist>
         </div>
 
         <button
@@ -4141,18 +4279,6 @@ class PaperTrailElement extends HTMLElement {
       this._renderNoticeBanner();
     });
     banner.replaceChildren(msgSpan, dismissBtn);
-  }
-
-  _refreshDatalists() {
-    const retailersDl = this.shadowRoot?.querySelector('[data-role="retailers-datalist"]');
-    if (retailersDl) {
-      const nodes = this._retailers.map((r) => {
-        const opt = document.createElement("option");
-        opt.value = String(r);
-        return opt;
-      });
-      retailersDl.replaceChildren(...nodes);
-    }
   }
 
   _renderCabinetContent() {
@@ -4627,6 +4753,7 @@ class PaperTrailElement extends HTMLElement {
 
   _openDetailModal(purchaseId) {
     this._activePurchaseId = purchaseId;
+    this._documentsExpanded = false;
     this._confirmDeletePurchaseId = null;
     this._confirmDeleteAttachmentId = null;
     this._editingAttachmentId = null;
@@ -4637,6 +4764,7 @@ class PaperTrailElement extends HTMLElement {
 
   _closeDetailModal() {
     this._activePurchaseId = null;
+    this._documentsExpanded = false;
     this._confirmDeletePurchaseId = null;
     this._confirmDeleteAttachmentId = null;
     this._editingAttachmentId = null;
@@ -4960,12 +5088,49 @@ class PaperTrailElement extends HTMLElement {
       body.appendChild(notesWrap);
     }
 
-    // 4. Attachments Section + Mobile-First Upload (MDI Icons)
-    const attHeader = createEl("div", "section-heading-row");
+    // 4. Boxed Collapsible DOCUMENTS Section + Mobile-First Upload (MDI Icons, Collapsed by Default)
     const attachments = Array.isArray(purchase.attachments) ? purchase.attachments : [];
-    attHeader.appendChild(
-      createEl("div", "section-heading", `Documents & Attachments (${attachments.length})`)
-    );
+    const docsExpanded = Boolean(this._documentsExpanded);
+
+    const docsSection = createEl("div", "documents-section");
+    docsSection.dataset.role = "documents-section";
+    docsSection.dataset.collapsed = String(!docsExpanded);
+
+    const attHeader = createEl("div", "documents-header-row");
+    const toggleDocsBtn = createEl("button", "documents-toggle-btn");
+    toggleDocsBtn.type = "button";
+    toggleDocsBtn.dataset.role = "toggle-documents-btn";
+    toggleDocsBtn.dataset.haptic = "light";
+    const toggleDocsTitle = docsExpanded ? "Collapse documents" : "Expand documents";
+    toggleDocsBtn.setAttribute("aria-expanded", String(docsExpanded));
+    toggleDocsBtn.setAttribute("aria-label", `${toggleDocsTitle} (${attachments.length})`);
+    toggleDocsBtn.title = toggleDocsTitle;
+
+    const chevronWrap = createEl("span", "documents-chevron");
+    chevronWrap.appendChild(createMdiIcon("mdi:chevron-down", 17));
+
+    const docIconWrap = createEl("span", "documents-title-icon");
+    docIconWrap.appendChild(createMdiIcon("mdi:file-document-multiple-outline", 15));
+
+    const docsLabel = createEl("span", "meta-label", "DOCUMENTS");
+    docsLabel.dataset.role = "documents-heading-label";
+
+    const docsCount = createEl("span", "drawer-count-badge", String(attachments.length));
+    docsCount.dataset.role = "documents-count-badge";
+
+    toggleDocsBtn.append(chevronWrap, docIconWrap, docsLabel, docsCount);
+    toggleDocsBtn.addEventListener("click", () => {
+      this._documentsExpanded = !this._documentsExpanded;
+      if (!this._documentsExpanded) {
+        this._uploadPanelOpen = false;
+        this._uploadError = "";
+        this._editingAttachmentId = null;
+        this._confirmDeleteAttachmentId = null;
+      }
+      this._renderDetailModal();
+    });
+    attHeader.appendChild(toggleDocsBtn);
+
     if (!writeLocked) {
       const toggleUploadBtn = createIconBtn({
         icon: this._uploadPanelOpen ? "mdi:close" : "mdi:file-plus-outline",
@@ -4976,6 +5141,9 @@ class PaperTrailElement extends HTMLElement {
       });
       toggleUploadBtn.addEventListener("click", () => {
         const opening = !this._uploadPanelOpen;
+        if (opening) {
+          this._documentsExpanded = true;
+        }
         this._uploadPanelOpen = opening;
         this._uploadError = "";
         this._renderDetailModal();
@@ -4996,10 +5164,12 @@ class PaperTrailElement extends HTMLElement {
       });
       attHeader.appendChild(toggleUploadBtn);
     }
-    body.appendChild(attHeader);
+
+    const docsBody = createEl("div", "documents-body");
+    docsBody.dataset.role = "documents-body";
 
     if (this._uploadPanelOpen && !writeLocked) {
-      body.appendChild(this._buildUploadPanelNode(purchase));
+      docsBody.appendChild(this._buildUploadPanelNode(purchase));
     }
 
     const attList = createEl("div", "attachments-list");
@@ -5007,7 +5177,7 @@ class PaperTrailElement extends HTMLElement {
       attList.appendChild(
         createEl(
           "div",
-          "meta-cell",
+          "documents-empty",
           "No files attached yet. Tap the add-file icon above to capture a receipt photo or upload a PDF manual."
         )
       );
@@ -5016,7 +5186,10 @@ class PaperTrailElement extends HTMLElement {
         attList.appendChild(this._buildAttachmentRowNode(purchase, att, writeLocked));
       }
     }
-    body.appendChild(attList);
+    docsBody.appendChild(attList);
+
+    docsSection.append(attHeader, docsBody);
+    body.appendChild(docsSection);
 
     // 5. Folder Actions Footer (Left-to-Right: Primary Blue Archive · Smaller Delete · Primary Blue Edit)
     const footer = createEl("div", "modal-footer detail-footer");
@@ -5464,7 +5637,7 @@ class PaperTrailElement extends HTMLElement {
     expInput.setAttribute("aria-label", "Expiration Date");
     expInput.value = att.expiration_date || "";
 
-    // Bottom bar of file edit view: View MDI icon on bottom-left, Save MDI icon on bottom-right
+    // Bottom bar of file edit view: View MDI icon on bottom-left, dirty-aware Return/Save MDI icon on bottom-right
     const footerRow = createEl("div", "attachment-edit-footer");
 
     const viewBtn = createIconBtn({
@@ -5476,14 +5649,52 @@ class PaperTrailElement extends HTMLElement {
     });
     viewBtn.addEventListener("click", () => this._openViewerModal(purchaseId, att));
 
+    const origDocType = String(att.doc_type || "other");
+    const origDateType = String(att.date_type || "");
+    const origExpDate = String(att.expiration_date || "");
+    const isDirty = () =>
+      docSelect.value !== origDocType ||
+      dtSelect.value !== origDateType ||
+      expInput.value !== origExpDate;
+
+    const returnLabel = `Return without changes for ${displayName}`;
+    const saveLabel = `Save metadata for ${displayName}`;
+
     const saveBtn = createIconBtn({
-      icon: "mdi:content-save-outline",
-      label: `Save metadata for ${displayName}`,
-      variant: "primary",
+      icon: "mdi:arrow-u-left-top",
+      label: returnLabel,
+      variant: "secondary",
       haptic: "light",
       role: "attachment-save-btn",
     });
+    saveBtn.dataset.dirty = "false";
+
+    const syncActionBtnState = () => {
+      const dirty = isDirty();
+      if ((saveBtn.dataset.dirty === "true") === dirty) return;
+      saveBtn.dataset.dirty = String(dirty);
+      saveBtn.className = dirty
+        ? "icon-btn icon-btn-primary"
+        : "icon-btn icon-btn-secondary";
+      const nextLabel = dirty ? saveLabel : returnLabel;
+      const nextIcon = dirty ? "mdi:content-save-outline" : "mdi:arrow-u-left-top";
+      saveBtn.setAttribute("aria-label", nextLabel);
+      saveBtn.title = nextLabel;
+      saveBtn.replaceChildren(createMdiIcon(nextIcon, 21));
+    };
+
+    for (const ctrl of [docSelect, dtSelect, expInput]) {
+      ctrl.addEventListener("input", syncActionBtnState);
+      ctrl.addEventListener("change", syncActionBtnState);
+    }
+
     saveBtn.addEventListener("click", async () => {
+      if (!isDirty()) {
+        this._editingAttachmentId = null;
+        this._confirmDeleteAttachmentId = null;
+        this._renderDetailModal();
+        return;
+      }
       if (expInput.value && !dtSelect.value) {
         this._haptic("warning");
         this._showNotice("Select a Deadline Type when an Expiration Date is set.", "error");
@@ -6455,7 +6666,7 @@ class PaperTrailElement extends HTMLElement {
       type = "text",
       required = false,
       placeholder = "",
-      listId = "",
+      suggestions = null,
       full = false,
       step = "",
       min = "",
@@ -6468,10 +6679,77 @@ class PaperTrailElement extends HTMLElement {
       inp.id = `pt-form-${key}`;
       inp.required = required;
       inp.placeholder = placeholder;
-      if (listId) inp.setAttribute("list", listId);
       if (step) inp.step = step;
       if (min !== "") inp.min = min;
       inp.value = String(draft[key] ?? "");
+
+      if (typeof suggestions === "function") {
+        inp.setAttribute("autocomplete", "off");
+        const comboWrap = createEl("div", "retailer-combo-wrap");
+        const menu = createEl("div", "retailer-suggestions");
+        menu.dataset.role = `${key}-suggestions`;
+        menu.dataset.open = "false";
+
+        const renderSuggestions = () => {
+          const pool = Array.isArray(suggestions()) ? suggestions() : [];
+          const q = String(inp.value || "").trim().toLowerCase();
+          const matches = pool.filter((item) => {
+            const s = String(item || "").trim();
+            if (!s) return false;
+            if (!q) return true;
+            const lower = s.toLowerCase();
+            return lower.includes(q) && lower !== q;
+          });
+          if (matches.length === 0) {
+            menu.dataset.open = "false";
+            menu.replaceChildren();
+            return;
+          }
+          const btns = matches.slice(0, 12).map((val) => {
+            const b = createEl("button", "retailer-suggestion-btn", String(val));
+            b.type = "button";
+            b.dataset.haptic = "light";
+            b.setAttribute("aria-label", `Select ${label} ${val}`);
+            b.addEventListener("pointerdown", (ev) => {
+              ev.preventDefault();
+            });
+            b.addEventListener("click", () => {
+              inp.value = String(val);
+              draft[key] = inp.value;
+              menu.dataset.open = "false";
+              menu.replaceChildren();
+              this._schedulePurchaseAutoSave();
+            });
+            return b;
+          });
+          menu.replaceChildren(...btns);
+          menu.dataset.open = "true";
+        };
+
+        inp.addEventListener("focus", renderSuggestions);
+        inp.addEventListener("input", () => {
+          draft[key] = inp.value;
+          renderSuggestions();
+          this._schedulePurchaseAutoSave();
+        });
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Escape" && menu.dataset.open === "true") {
+            ev.stopPropagation();
+            menu.dataset.open = "false";
+          }
+        });
+        comboWrap.addEventListener("focusout", (ev) => {
+          const nextTarget = ev.relatedTarget;
+          if (!nextTarget || !comboWrap.contains(nextTarget)) {
+            menu.dataset.open = "false";
+          }
+        });
+
+        comboWrap.append(inp, menu);
+        wrap.append(lbl, comboWrap);
+        return wrap;
+      }
+
       inp.addEventListener("input", () => {
         draft[key] = inp.value;
         this._schedulePurchaseAutoSave();
@@ -6529,7 +6807,7 @@ class PaperTrailElement extends HTMLElement {
         key: "retailer",
         label: "Retailer",
         placeholder: "Costco, Home Depot...",
-        listId: "pt-retailers-list",
+        suggestions: () => this._retailers,
       }),
       makeInputField({
         key: "price",
