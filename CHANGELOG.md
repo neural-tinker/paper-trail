@@ -4,6 +4,16 @@ All notable changes to **Paper Trail** (`paper-trail` / `custom_components/paper
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.6] - 2026-12-19
+
+### Added
+- **Native Top-Layer MD3 `<dialog>` Modals & Mobile Companion App Sheets**: Migrated Purchase Detail, Edit Purchase, New Purchase, and Document Viewer modals to native Shadow-DOM `<dialog class="pt-dialog">` elements opened via `.showModal()`—rendering centered Material Design 3 modal cards with native `::backdrop` scrim dimming on desktop/tablet and full-bleed `100vw × 100dvh` safe-area sheets covering the HA top bar on mobile Companion App viewports.
+- **Anchored Overflow Menu (`mdi:dots-horizontal`)**: Added a View Mode header overflow dropdown menu grouping `Archive`/`Unarchive` (`--warning-color`), a divider, and two-step `Delete` (`mdi:trash-can-outline`, `--error-color`).
+
+### Changed
+- **Standardized Icon-Only MD3 Modal Headers (Zero Sticky Bottom Bars)**: Removed sticky bottom action bars and duplicate `X` buttons across all modals. View Mode uses far-left ghost `mdi:close` paired with far-right `mdi:pencil-outline` and `mdi:dots-horizontal`; Edit & New Purchase modes use far-left ghost `mdi:close` paired with a far-right live validation-gated primary `mdi:check` pill/circle and transactional save/cancel (ignoring accidental outside `::backdrop` clicks and creating zero partial drafts).
+- **Subtle `DOCUMENTS` Header Action**: Refined the `mdi:file-plus-outline` Add File button inside the collapsed-by-default `DOCUMENTS` box to a subtle lightly outlined ghost button.
+
 ## [1.0.5] - 2026-12-17
 
 ### Added
