@@ -4,6 +4,14 @@ All notable changes to **Paper Trail** (`paper-trail` / `custom_components/paper
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.7] - 2026-12-26
+
+### Added
+- **Instant Zero-Flash Cached Purchase Hydration & Cold-Load Skeleton**: Added a two-tier per-user client snapshot cache (`CABINET_MEMORY_CACHE` for instant SPA tab switches + stripped-URL `localStorage` metadata & `area_names` cache storing zero `signed_url`/`signed_download_url`/`authSig` tokens) paired with drawer signature diffing (`0` DOM rebuilds when the live `paper_trail/subscribe` push confirms cached data) and an accessible `oklab` pre-hydration skeleton (`aria-busy`, `inert`, `role="status"`, `prefers-reduced-motion`, `forced-colors`) on uncached cold loads so the empty-cabinet onboarding view never flashes when purchases exist.
+
+### Changed
+- **Single-Header Image Receipt Viewer (`MODAL-*` Compliance)**: Removed the legacy bottom `.modal-footer` bar from the image receipt viewer and consolidated zoom, fit, and signed-download (`mdi:download`) controls into unboxed ghost header icon buttons paired with a header zoom-percentage pill.
+
 ## [1.0.6] - 2026-12-19
 
 ### Added

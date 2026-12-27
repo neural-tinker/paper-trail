@@ -1,6 +1,6 @@
 /*!
  * Paper Trail (paper-trail)
- * @version 1.0.6
+ * @version 1.0.7
  * @author neural-tinker
  * @license MIT
  * Copyright (c) 2026 neural-tinker
@@ -12,11 +12,16 @@ const EDITOR_TAG = `${CARD_TAG}-editor`;
 const ALIAS_CARD_TAG = "paper-trail-card";
 const ALIAS_EDITOR_TAG = `${ALIAS_CARD_TAG}-editor`;
 const CARD_TITLE = "Paper Trail";
-const CARD_VERSION = "1.0.6";
+const CARD_VERSION = "1.0.7";
 const CARD_DESCRIPTION =
   "Digital purchase file cabinet for household receipts, manuals, warranties, and after-service lookup.";
 const CARD_PREFIX = "paper_trail";
 const STORAGE_PREFIX = "paper_trail";
+const CABINET_CACHE_PREFIX = `${STORAGE_PREFIX}_cabinet_cache_v1`;
+const CABINET_LAST_USER_KEY = `${STORAGE_PREFIX}_cabinet_last_user_v1`;
+const CABINET_COLD_LOAD_FALLBACK_MS = 2500;
+const CABINET_LOADING_ANNOUNCE_DELAY_MS = 120;
+const CABINET_MEMORY_CACHE = new Map();
 const ASSET_BASE_URL = "/paper_trail_static/assets";
 const SAVE_DEBOUNCE_MS = 400;
 const UNTITLED_PURCHASE_NAME = "Untitled Purchase";
@@ -361,6 +366,170 @@ function clearUserConfigOverride(hass, cardId) {
         value: null,
       })
     ).catch(() => {});
+  }
+}
+
+function normalizeCacheUserId(userId) {
+  const cleaned = String(userId || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
+    .slice(0, 64);
+  return cleaned || "";
+}
+
+function getCabinetCacheStorageKey(userId) {
+  const norm = normalizeCacheUserId(userId) || "default";
+  return `${CABINET_CACHE_PREFIX}_${norm}`;
+}
+
+function stripAuthSigFromString(val) {
+  if (typeof val !== "string" || !val.includes("authSig=")) return val;
+  return val
+    .replace(/([?&])authSig=[^&#]*/gi, "$1")
+    .replace(/[?&]+$/, "")
+    .replace(/\?&/, "?");
+}
+
+function sanitizeSnapshotForCache(snapshot) {
+  if (!snapshot || typeof snapshot !== "object" || !Array.isArray(snapshot.purchases)) {
+    return null;
+  }
+  const cleanPurchases = [];
+  for (const rawRec of snapshot.purchases) {
+    if (!rawRec || typeof rawRec !== "object") continue;
+    const rec = deepClone(rawRec);
+    for (const key of Object.keys(rec)) {
+      if (typeof rec[key] === "string") {
+        rec[key] = stripAuthSigFromString(rec[key]);
+      }
+    }
+    if (Array.isArray(rec.attachments)) {
+      rec.attachments = rec.attachments
+        .filter((att) => att && typeof att === "object")
+        .map((att) => {
+          const cleanAtt = {};
+          for (const [k, v] of Object.entries(att)) {
+            if (
+              k === "signed_url" ||
+              k === "signed_download_url" ||
+              k === "download_url" ||
+              k === "url"
+            ) {
+              continue;
+            }
+            cleanAtt[k] = typeof v === "string" ? stripAuthSigFromString(v) : deepClone(v);
+          }
+          return cleanAtt;
+        });
+    }
+    cleanPurchases.push(rec);
+  }
+
+  let cleanAreaNames = null;
+  if (snapshot.area_names && typeof snapshot.area_names === "object") {
+    cleanAreaNames = {};
+    for (const [k, v] of Object.entries(snapshot.area_names)) {
+      if (k && typeof v === "string" && v.trim()) {
+        cleanAreaNames[k] = stripAuthSigFromString(v.trim());
+      }
+    }
+  }
+
+  return {
+    purchases: cleanPurchases,
+    retailers: Array.isArray(snapshot.retailers)
+      ? snapshot.retailers.filter((r) => typeof r === "string")
+      : [],
+    options:
+      snapshot.options && typeof snapshot.options === "object"
+        ? deepClone(snapshot.options)
+        : null,
+    global_settings:
+      snapshot.global_settings && typeof snapshot.global_settings === "object"
+        ? deepClone(snapshot.global_settings)
+        : null,
+    currency: typeof snapshot.currency === "string" ? snapshot.currency.trim() : "",
+    area_names: cleanAreaNames,
+  };
+}
+
+function resolveTargetCacheUserId(explicitUserId = null) {
+  const normExplicit = normalizeCacheUserId(explicitUserId);
+  if (normExplicit) return normExplicit;
+  try {
+    const lastUser = normalizeCacheUserId(window.localStorage.getItem(CABINET_LAST_USER_KEY));
+    if (lastUser) return lastUser;
+  } catch (_) {
+    // Ignore storage access restrictions
+  }
+  return "default";
+}
+
+function readCabinetSnapshotCache(explicitUserId = null) {
+  const targetUser = resolveTargetCacheUserId(explicitUserId);
+  const memEntry = CABINET_MEMORY_CACHE.get(targetUser);
+  if (memEntry && memEntry.snapshot && Array.isArray(memEntry.snapshot.purchases)) {
+    return {
+      user_id: targetUser,
+      updated_at: Number(memEntry.updated_at) || 0,
+      snapshot: deepClone(memEntry.snapshot),
+    };
+  }
+  try {
+    const raw = window.localStorage.getItem(getCabinetCacheStorageKey(targetUser));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !parsed.snapshot) return null;
+    const sanitized = sanitizeSnapshotForCache(parsed.snapshot);
+    if (!sanitized) return null;
+    const envelope = {
+      version: 1,
+      user_id: targetUser,
+      updated_at: Number(parsed.updated_at) || 0,
+      snapshot: sanitized,
+    };
+    CABINET_MEMORY_CACHE.set(targetUser, envelope);
+    return {
+      user_id: targetUser,
+      updated_at: envelope.updated_at,
+      snapshot: deepClone(sanitized),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeCabinetSnapshotCache(userId, snapshot) {
+  const sanitized = sanitizeSnapshotForCache(snapshot);
+  if (!sanitized) return;
+  const targetUser = normalizeCacheUserId(userId) || resolveTargetCacheUserId(null);
+  const envelope = {
+    version: 1,
+    user_id: targetUser,
+    updated_at: Date.now(),
+    snapshot: sanitized,
+  };
+  CABINET_MEMORY_CACHE.set(targetUser, envelope);
+  try {
+    window.localStorage.setItem(
+      getCabinetCacheStorageKey(targetUser),
+      JSON.stringify(envelope)
+    );
+    if (targetUser !== "default") {
+      window.localStorage.setItem(CABINET_LAST_USER_KEY, targetUser);
+    }
+  } catch (_) {
+    // Ignore private-browsing quota restrictions
+  }
+}
+
+function clearCabinetSnapshotCache(userId = null) {
+  const targetUser = normalizeCacheUserId(userId) || resolveTargetCacheUserId(null);
+  CABINET_MEMORY_CACHE.delete(targetUser);
+  try {
+    window.localStorage.removeItem(getCabinetCacheStorageKey(targetUser));
+  } catch (_) {
+    // Ignore storage errors
   }
 }
 
@@ -1298,8 +1467,12 @@ class PaperTrailElement extends HTMLElement {
     this._lastSelectionHaptic = 0;
     this._pendingHaptics = new Map();
 
-    // Backend state
+    // Backend & instant-hydration cache state
     this._backendHydrated = false;
+    this._cacheHydrated = false;
+    this._cachedUserId = null;
+    this._backendSettled = false;
+    this._lastRenderedDrawersSig = "";
     this._backendError = "";
     this._wsUnsub = null;
     this._wsSubscribing = false;
@@ -1370,6 +1543,9 @@ class PaperTrailElement extends HTMLElement {
     this._postLayoutTimer = null;
     this._toastTimer = null;
     this._holdTimer = null;
+    this._coldLoadTimer = null;
+    this._loadingAnnounceTimer = null;
+    this._lastLoadingAnnouncement = "";
     this._boundWindowResize = () => this._handleViewportEnvironmentChange();
     this._boundVisibilityChange = () => this._handleVisibilityChange();
 
@@ -1387,7 +1563,10 @@ class PaperTrailElement extends HTMLElement {
     if (typeof this._adminLockOverride === "boolean") {
       return this._adminLockOverride;
     }
-    if (this._backendHydrated && typeof this._globalSettings?.admin_lock === "boolean") {
+    if (
+      (this._backendHydrated || this._cacheHydrated) &&
+      typeof this._globalSettings?.admin_lock === "boolean"
+    ) {
       return this._globalSettings.admin_lock;
     }
     return Boolean(
@@ -1405,6 +1584,38 @@ class PaperTrailElement extends HTMLElement {
     gearBtn.hidden = hideGear;
     if (hideGear && this._drawerOpen) {
       this._toggleDrawer(false);
+    }
+  }
+
+  _syncConfigToLiveEditorAndGear() {
+    const liveEditor = this.shadowRoot?.querySelector('[data-role="live-editor"]');
+    if (liveEditor && typeof liveEditor.setConfig === "function") {
+      liveEditor.setConfig(this._config);
+    }
+    this._syncSettingsGearVisibility();
+  }
+
+  _resetCachedBackendState() {
+    this._purchases = [];
+    this._retailers = [];
+    this._cachedAreaNames = null;
+    this._integrationOptions = {
+      expiring_soon_days: 60,
+      max_upload_mb: 25,
+      resize_images: true,
+      max_image_dimension: 2000,
+      signed_url_ttl_seconds: 300,
+    };
+    this._globalSettings = { admin_lock: true, admin_control_only: false };
+    this._currency = this._hass?.config?.currency || "USD";
+    this._cacheHydrated = false;
+    this._cachedUserId = null;
+    this._lastRenderedDrawersSig = "";
+    if (this._adminLockOverride === null && this._config) {
+      this._config = {
+        ...this._config,
+        admin_lock: Boolean(this._baseConfig?.admin_lock ?? DEFAULT_CONFIG.admin_lock),
+      };
     }
   }
 
@@ -1496,6 +1707,8 @@ class PaperTrailElement extends HTMLElement {
       if (this._pickerPreviewMode) {
         this._applyPickerPreviewMode();
       } else {
+        this._hydrateFromSnapshotCache(this._hass?.user?.id || null);
+        this._armColdLoadFallbackTimer();
         this._applyConfigToView();
         this._hydrateUserConfigFromHass();
       }
@@ -1525,19 +1738,49 @@ class PaperTrailElement extends HTMLElement {
       prevHass.user?.id !== hass?.user?.id ||
       prevHass.user?.is_admin !== hass?.user?.is_admin;
 
-    if (currencyChanged && hass?.config?.currency && !this._backendHydrated) {
+    let cacheChanged = false;
+    if (!this._backendHydrated) {
+      cacheChanged = this._hydrateFromSnapshotCache(hass?.user?.id || null);
+      if (hass && typeof hass.callWS !== "function" && !this._cacheHydrated && !this._backendSettled) {
+        this._backendSettled = true;
+        this._clearColdLoadTimers();
+        cacheChanged = true;
+      }
+    }
+
+    if (currencyChanged && hass?.config?.currency && !this._backendHydrated && !this._cacheHydrated) {
       this._currency = hass.config.currency;
     }
 
-    if (userChanged) {
+    if (cacheChanged) {
+      this._syncConfigToLiveEditorAndGear();
+    } else if (userChanged) {
       this._syncSettingsGearVisibility();
+    }
+
+    if (userChanged) {
       this._hydrateUserConfigFromHass();
       this._ensureBackendSubscription();
     } else if (!this._wsUnsub && !this._wsSubscribing) {
       this._ensureBackendSubscription();
     }
 
-    if (areasChanged || currencyChanged || userChanged) {
+    if (
+      this._viewerOpen &&
+      this._viewerPurchaseId &&
+      this._viewerAttachment?.id &&
+      typeof hass?.callWS === "function"
+    ) {
+      const isPdf = this._viewerAttachment.mime_type === "application/pdf";
+      const missingViewerUrl = isPdf
+        ? !this._viewerSignedDownloadUrl && !this._viewerSignedUrl
+        : !this._viewerSignedUrl;
+      if (userChanged || missingViewerUrl) {
+        this._refreshViewerSignedUrl({ forceRender: true });
+      }
+    }
+
+    if (areasChanged || currencyChanged || userChanged || cacheChanged) {
       this._renderCabinetContent();
     }
 
@@ -1582,6 +1825,12 @@ class PaperTrailElement extends HTMLElement {
       this._config = deepClone(this._baseConfig);
     }
 
+    this._lastRenderedDrawersSig = "";
+    const cacheHydratedOnMount = this._hydrateFromSnapshotCache(this._hass?.user?.id || null);
+    if (cacheHydratedOnMount) {
+      this._syncConfigToLiveEditorAndGear();
+    }
+    this._armColdLoadFallbackTimer();
     this._setupResizeObserver();
     this._applyConfigToView();
     this._hydrateUserConfigFromHass();
@@ -1609,6 +1858,8 @@ class PaperTrailElement extends HTMLElement {
 
   disconnectedCallback() {
     this._teardownBackendSubscription();
+    this._clearColdLoadTimers();
+    this._setLoadingAnnouncement("");
     this._pendingHaptics.clear();
     this._clearHoldTimer();
 
@@ -1646,7 +1897,7 @@ class PaperTrailElement extends HTMLElement {
     if (!this.isConnected || this._pickerPreviewMode) return;
     if (typeof document !== "undefined" && !document.hidden) {
       if (this._viewerOpen && this._viewerPurchaseId && this._viewerAttachment?.id) {
-        this._refreshViewerSignedUrl();
+        this._refreshViewerSignedUrl({ forceRender: !this._viewerImgLoaded });
       }
       if (!this._wsUnsub && !this._wsSubscribing) {
         this._ensureBackendSubscription();
@@ -1766,13 +2017,13 @@ class PaperTrailElement extends HTMLElement {
       return;
     }
 
-    const openDrawer = this.shadowRoot?.querySelector(
-      '.settings-drawer[data-open="true"]'
+    const openOverlay = this.shadowRoot?.querySelector(
+      '.settings-drawer[data-open="true"], dialog.pt-dialog[open]'
     );
     if (
-      openDrawer &&
-      typeof openDrawer.matches === "function" &&
-      openDrawer.matches(":focus-within") &&
+      openOverlay &&
+      typeof openOverlay.matches === "function" &&
+      openOverlay.matches(":focus-within") &&
       viewport.style.height
     ) {
       return;
@@ -1870,6 +2121,136 @@ class PaperTrailElement extends HTMLElement {
 
   /* ------------------ Backend WebSocket Hydration & Sync ------------------- */
 
+  _isAwaitingInitialHydration() {
+    return !this._backendHydrated && !this._cacheHydrated && !this._backendSettled;
+  }
+
+  _clearColdLoadTimers() {
+    if (this._coldLoadTimer) {
+      clearTimeout(this._coldLoadTimer);
+      this._coldLoadTimer = null;
+    }
+    if (this._loadingAnnounceTimer) {
+      clearTimeout(this._loadingAnnounceTimer);
+      this._loadingAnnounceTimer = null;
+    }
+  }
+
+  _setLoadingAnnouncement(message) {
+    const statusEl = this.shadowRoot?.querySelector('[data-role="loading-status"]');
+    if (!statusEl) return;
+    if (!message) {
+      statusEl.textContent = "";
+      return;
+    }
+    let nextText = String(message);
+    if (nextText === this._lastLoadingAnnouncement) {
+      nextText += "\u00A0";
+    }
+    this._lastLoadingAnnouncement = nextText;
+    statusEl.textContent = nextText;
+  }
+
+  _armColdLoadFallbackTimer() {
+    if (!this._isAwaitingInitialHydration() || this._pickerPreviewMode) {
+      this._clearColdLoadTimers();
+      this._setLoadingAnnouncement("");
+      return;
+    }
+    if (!this._loadingAnnounceTimer) {
+      this._loadingAnnounceTimer = setTimeout(() => {
+        this._loadingAnnounceTimer = null;
+        if (this.isConnected && !this._pickerPreviewMode && this._isAwaitingInitialHydration()) {
+          this._setLoadingAnnouncement("Loading purchases…");
+        }
+      }, CABINET_LOADING_ANNOUNCE_DELAY_MS);
+    }
+    if (!this._coldLoadTimer) {
+      this._coldLoadTimer = setTimeout(() => {
+        this._coldLoadTimer = null;
+        if (this.isConnected && !this._pickerPreviewMode && this._isAwaitingInitialHydration()) {
+          this._backendSettled = true;
+          this._setLoadingAnnouncement("");
+          this._renderCabinetContent();
+        }
+      }, CABINET_COLD_LOAD_FALLBACK_MS);
+    }
+  }
+
+  _hydrateFromSnapshotCache(explicitUserId = null) {
+    if (this._backendHydrated || this._pickerPreviewMode) {
+      return false;
+    }
+    const normExplicit = normalizeCacheUserId(explicitUserId);
+    if (this._cacheHydrated) {
+      if (!normExplicit || this._cachedUserId === normExplicit) {
+        return false;
+      }
+      // Active Home Assistant user differs from pre-hass cached user: reset all cached state cleanly
+      this._resetCachedBackendState();
+      if (this._viewerOpen) {
+        this._closeViewerModal();
+      }
+      if (this._activePurchaseId) {
+        this._closeDetailModal();
+      }
+      if (this._purchaseModalOpen && this._purchaseModalMode === "edit") {
+        this._resetAndHidePurchaseModal();
+      }
+      const switched = this._hydrateFromSnapshotCache(normExplicit);
+      if (!switched) {
+        this._armColdLoadFallbackTimer();
+      }
+      return true;
+    }
+
+    const cached = readCabinetSnapshotCache(normExplicit || null);
+    if (!cached || !Array.isArray(cached.snapshot?.purchases) || cached.snapshot.purchases.length === 0) {
+      return false;
+    }
+
+    const snap = cached.snapshot;
+    this._purchases = snap.purchases;
+    if (Array.isArray(snap.retailers)) {
+      this._retailers = snap.retailers;
+    }
+    if (snap.area_names && typeof snap.area_names === "object") {
+      this._cachedAreaNames = snap.area_names;
+    }
+    if (snap.options && typeof snap.options === "object") {
+      this._integrationOptions = {
+        ...this._integrationOptions,
+        ...snap.options,
+      };
+    }
+    if (snap.global_settings && typeof snap.global_settings === "object") {
+      this._globalSettings = {
+        ...this._globalSettings,
+        ...snap.global_settings,
+      };
+      if (
+        typeof snap.global_settings.admin_lock === "boolean" &&
+        this._adminLockOverride === null
+      ) {
+        this._config = {
+          ...this._config,
+          admin_lock: snap.global_settings.admin_lock,
+        };
+      }
+    }
+    if (typeof snap.currency === "string" && snap.currency.trim()) {
+      this._currency = snap.currency.trim();
+    } else if (this._hass?.config?.currency) {
+      this._currency = this._hass.config.currency;
+    }
+
+    this._cacheHydrated = true;
+    this._cachedUserId = cached.user_id;
+    this._clearColdLoadTimers();
+    this._setLoadingAnnouncement("");
+    return true;
+  }
+
   _teardownBackendSubscription() {
     const unsub = this._wsUnsub;
     this._wsUnsub = null;
@@ -1929,15 +2310,42 @@ class PaperTrailElement extends HTMLElement {
       if (snap && typeof snap === "object") {
         this._backendError = "";
         this._applyBackendSnapshot(snap);
+        return;
       }
-    } catch (_) {
-      // Keep UI responsive in isolated preview environments without backend
+    } catch (err) {
+      if (String(err?.code || "").toLowerCase() === "unknown_command") {
+        clearCabinetSnapshotCache(this._hass?.user?.id || null);
+        this._resetCachedBackendState();
+        if (this._viewerOpen) {
+          this._closeViewerModal();
+        }
+        if (this._activePurchaseId) {
+          this._closeDetailModal();
+        }
+        if (this._purchaseModalOpen && this._purchaseModalMode === "edit") {
+          this._resetAndHidePurchaseModal();
+        }
+        this._syncConfigToLiveEditorAndGear();
+      }
+    }
+
+    if (!this._backendHydrated && !this._backendSettled) {
+      this._backendSettled = true;
+      this._clearColdLoadTimers();
+      this._setLoadingAnnouncement("");
+      this._renderCabinetContent();
+      if (this._viewerOpen && this._viewerPurchaseId && this._viewerAttachment?.id) {
+        this._refreshViewerSignedUrl({ forceRender: true });
+      }
     }
   }
 
   _applyBackendSnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== "object") return;
     this._backendHydrated = true;
+    this._backendSettled = true;
+    this._clearColdLoadTimers();
+    this._setLoadingAnnouncement("");
     this._backendError = "";
 
     if (Array.isArray(snapshot.purchases)) {
@@ -1977,7 +2385,24 @@ class PaperTrailElement extends HTMLElement {
       this._currency = this._hass.config.currency;
     }
 
-    // Guard reload hydration: only close detail/edit dialog if backend is hydrated and purchase was deleted
+    const activeAreaNames = Object.fromEntries(this._getAreaMap().entries());
+    this._cachedAreaNames = activeAreaNames;
+    const activeUserId = this._hass?.user?.id || null;
+    writeCabinetSnapshotCache(activeUserId, {
+      purchases: this._purchases,
+      retailers: this._retailers,
+      options: this._integrationOptions,
+      global_settings: this._globalSettings,
+      currency: this._currency,
+      area_names: activeAreaNames,
+    });
+    this._cacheHydrated = this._purchases.length > 0;
+    this._cachedUserId = resolveTargetCacheUserId(activeUserId);
+
+    let viewerNeedsRender = false;
+    let viewerNeedsSignRefresh = false;
+
+    // Guard reload hydration: reconcile open edit/detail/viewer dialogs against live backend snapshot
     if (this._backendHydrated) {
       if (
         this._purchaseModalOpen &&
@@ -1993,12 +2418,61 @@ class PaperTrailElement extends HTMLElement {
       ) {
         this._closeDetailModal();
       }
+      if (this._viewerOpen) {
+        const liveViewerPurchase = this._purchases.find((p) => p.id === this._viewerPurchaseId);
+        const liveViewerAtt = Array.isArray(liveViewerPurchase?.attachments)
+          ? liveViewerPurchase.attachments.find((a) => a && a.id === this._viewerAttachment?.id)
+          : null;
+        if (!liveViewerPurchase || !liveViewerAtt) {
+          this._closeViewerModal();
+        } else {
+          this._viewerAttachment = liveViewerAtt;
+          const isPdf = liveViewerAtt.mime_type === "application/pdf";
+          const wasMissingUrl = isPdf
+            ? !this._viewerSignedDownloadUrl && !this._viewerSignedUrl
+            : !this._viewerSignedUrl;
+          const nextInline = resolveBackendPath(liveViewerAtt.signed_url || "", this._hass);
+          const nextDownload = resolveBackendPath(
+            liveViewerAtt.signed_download_url || liveViewerAtt.signed_url || "",
+            this._hass
+          );
+          if (nextInline) {
+            this._viewerSignedUrl = nextInline;
+          }
+          if (nextDownload) {
+            this._viewerSignedDownloadUrl = nextDownload;
+          }
+          const nowHasUrl = isPdf
+            ? Boolean(this._viewerSignedDownloadUrl || this._viewerSignedUrl)
+            : Boolean(this._viewerSignedUrl);
+          if ((wasMissingUrl || this._viewerImgError) && nowHasUrl) {
+            this._viewerImgError = false;
+            this._viewerImgLoaded = false;
+            viewerNeedsRender = true;
+          } else if (nowHasUrl) {
+            const dlLink = this.shadowRoot?.querySelector('[data-role="viewer-download-link"]');
+            const nextDlHref = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
+            if (dlLink && nextDlHref) {
+              dlLink.href = nextDlHref;
+              dlLink.removeAttribute("aria-disabled");
+              dlLink.removeAttribute("tabindex");
+            }
+          } else {
+            viewerNeedsSignRefresh = true;
+          }
+        }
+      }
     }
 
     this._syncSettingsGearVisibility();
     this._renderCabinetContent();
     if (this._activePurchaseId) {
       this._renderDetailModal({ fromBackendPush: true });
+    }
+    if (viewerNeedsRender && this._viewerOpen) {
+      this._renderViewerModal();
+    } else if (viewerNeedsSignRefresh && this._viewerOpen) {
+      this._refreshViewerSignedUrl({ forceRender: true });
     }
   }
 
@@ -2021,6 +2495,14 @@ class PaperTrailElement extends HTMLElement {
           if (id && name) {
             map.set(id, name);
           }
+        }
+      }
+      return map;
+    }
+    if (this._cachedAreaNames && typeof this._cachedAreaNames === "object") {
+      for (const [id, name] of Object.entries(this._cachedAreaNames)) {
+        if (id && typeof name === "string" && name.trim()) {
+          map.set(id, name.trim());
         }
       }
     }
@@ -2625,6 +3107,115 @@ class PaperTrailElement extends HTMLElement {
           background: color-mix(in srgb, var(--pt-info) 10%, var(--pt-bg));
         }
 
+        /* Cold-Start Skeleton Loading State (Uncached First Visit Only) */
+        .sr-only-status {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          padding: 0;
+          margin: -1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
+          border: 0;
+        }
+        @keyframes pt-skeleton-shimmer {
+          from {
+            background-position: 140% 0;
+          }
+          to {
+            background-position: -60% 0;
+          }
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] {
+          --skeleton-tone: var(--pt-border);
+          --skeleton-tone: color-mix(in oklab, var(--pt-text) 12%, var(--pt-surface));
+          --skeleton-highlight: var(--pt-bg);
+          --skeleton-highlight: color-mix(in oklab, var(--pt-text) 4%, var(--pt-bg));
+          pointer-events: none;
+          user-select: none;
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] .cabinet-drawer-header,
+        .cabinet-body.is-skeleton[aria-busy="true"] .folder-card {
+          cursor: default;
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] .folder-card {
+          border-top-color: var(--skeleton-tone);
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] .drawer-chevron {
+          visibility: hidden;
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] :is(.drawer-group-title, .folder-name, .folder-price, .folder-sub) {
+          --bar-height: 1.2cap;
+          --bar-radius: calc(var(--bar-height) / 3);
+          display: block;
+          min-block-size: 1lh;
+          max-block-size: 1lh;
+          overflow: hidden;
+          user-select: none;
+          color: transparent;
+          background-color: var(--skeleton-tone);
+          border-radius: var(--bar-radius);
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] .drawer-group-title {
+          inline-size: var(--sk-width, 11ch);
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] .folder-name {
+          inline-size: var(--sk-width, 74%);
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] .folder-price {
+          inline-size: 5.5ch;
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] .folder-sub {
+          inline-size: var(--sk-sub-width, 58%);
+        }
+        .cabinet-body.is-skeleton[aria-busy="true"] :is(.drawer-handle, .drawer-count-badge, .mini-badge) {
+          color: transparent;
+          border-color: transparent;
+          background-image: none;
+          user-select: none;
+          opacity: 1;
+          background-color: var(--skeleton-tone);
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .cabinet-body.is-skeleton[aria-busy="true"] :is(
+            .drawer-handle,
+            .drawer-group-title,
+            .drawer-count-badge,
+            .folder-name,
+            .folder-price,
+            .folder-sub,
+            .mini-badge
+          ) {
+            background-image: linear-gradient(
+              110deg,
+              transparent 34%,
+              var(--skeleton-highlight) 50%,
+              transparent 66%
+            );
+            background-size: 220% 100%;
+            background-attachment: fixed;
+            animation: pt-skeleton-shimmer 1.35s linear infinite;
+          }
+        }
+        @media (forced-colors: active) {
+          .cabinet-body.is-skeleton[aria-busy="true"] {
+            --skeleton-tone: GrayText;
+            --skeleton-highlight: GrayText;
+          }
+          .cabinet-body.is-skeleton[aria-busy="true"] :is(
+            .drawer-handle,
+            .drawer-group-title,
+            .drawer-count-badge,
+            .folder-name,
+            .folder-price,
+            .folder-sub,
+            .mini-badge
+          ) {
+            forced-color-adjust: none;
+          }
+        }
+
         /* Empty Cabinet State */
         .empty-cabinet {
           flex: 1;
@@ -2675,11 +3266,11 @@ class PaperTrailElement extends HTMLElement {
           margin: 2px 0 4px;
         }
 
-        /* Native Top-Layer MD3 Dialogs (<dialog>.showModal(), WB-CONTAINER compliant) */
-        .pt-dialog:not([open]) {
+        /* Native Top-Layer MD3 Dialogs (HTMLDialogElement.showModal(), WB-CONTAINER & MODAL-* compliant) */
+        dialog.pt-dialog:not([open]) {
           display: none !important;
         }
-        .pt-dialog {
+        dialog.pt-dialog {
           box-sizing: border-box;
           padding: 0;
           margin: auto;
@@ -2694,16 +3285,16 @@ class PaperTrailElement extends HTMLElement {
           box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
           overflow: hidden;
         }
-        .pt-dialog[open] {
+        dialog.pt-dialog[open] {
           display: flex;
           flex-direction: column;
         }
-        .pt-dialog::backdrop {
+        dialog.pt-dialog::backdrop {
           background: var(--mdc-dialog-scrim-color, rgba(0, 0, 0, 0.5));
           backdrop-filter: blur(2px);
           -webkit-backdrop-filter: blur(2px);
         }
-        .pt-dialog[data-covered="true"]::backdrop {
+        dialog.pt-dialog[data-covered="true"]::backdrop {
           background: transparent;
           backdrop-filter: none;
           -webkit-backdrop-filter: none;
@@ -2753,11 +3344,28 @@ class PaperTrailElement extends HTMLElement {
           padding-inline: 2px;
         }
         .modal-title {
+          max-width: 100%;
           font-size: 16px;
           font-weight: 600;
           line-height: 1.28;
           color: var(--primary-text-color, #212121);
-          word-break: break-word;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        @media (max-width: 420px) {
+          .modal-header {
+            gap: 4px;
+            padding: 10px 8px;
+          }
+          .modal-header-start,
+          .modal-header-end {
+            gap: 2px;
+          }
+          .icon-btn-ghost[data-size="sm"] {
+            width: 30px;
+            height: 30px;
+          }
         }
         .detail-header-pills {
           display: flex;
@@ -2831,6 +3439,11 @@ class PaperTrailElement extends HTMLElement {
           border: none;
           background: transparent;
           color: var(--secondary-text-color, #727272);
+        }
+        .icon-btn-ghost[data-size="sm"] {
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
         }
         .icon-btn-ghost:hover:not(:disabled),
         .icon-btn-ghost:active:not(:disabled),
@@ -2990,19 +3603,10 @@ class PaperTrailElement extends HTMLElement {
           gap: 12px;
           min-height: 0;
         }
-        .modal-footer {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          flex-wrap: wrap;
-          gap: 8px;
-          padding: 10px 14px;
-          border-top: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
-          background: var(--secondary-background-color, #f5f5f5);
-          flex-shrink: 0;
-        }
         @media (max-width: 600px), ((max-height: 520px) and (pointer: coarse)) {
-          .pt-dialog:not(.viewer-pdf-dialog) {
+          dialog.pt-dialog,
+          dialog.pt-dialog.viewer-dialog,
+          dialog.pt-dialog.viewer-pdf-dialog {
             margin: 0;
             width: 100vw;
             max-width: 100vw;
@@ -3012,21 +3616,17 @@ class PaperTrailElement extends HTMLElement {
             max-height: 100dvh;
             border-radius: 0;
             border: none;
+            box-shadow: none;
           }
-          .pt-dialog:not(.viewer-pdf-dialog) .modal-header {
+          dialog.pt-dialog .modal-header {
             padding-top: calc(10px + env(safe-area-inset-top, 0px));
             padding-inline-start: calc(10px + env(safe-area-inset-left, 0px));
             padding-inline-end: calc(10px + env(safe-area-inset-right, 0px));
           }
-          .pt-dialog:not(.viewer-pdf-dialog) .modal-body {
+          dialog.pt-dialog .modal-body {
             padding-inline-start: calc(16px + env(safe-area-inset-left, 0px));
             padding-inline-end: calc(16px + env(safe-area-inset-right, 0px));
             padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-          }
-          .pt-dialog.viewer-dialog .modal-footer {
-            padding-inline-start: calc(14px + env(safe-area-inset-left, 0px));
-            padding-inline-end: calc(14px + env(safe-area-inset-right, 0px));
-            padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
           }
         }
 
@@ -3745,27 +4345,17 @@ class PaperTrailElement extends HTMLElement {
         .viewer-error-icon {
           color: var(--pt-muted);
         }
+        .viewer-pdf-body .viewer-error-icon {
+          position: static;
+          inset: auto;
+          flex-direction: column;
+          gap: 6px;
+          font-size: 12.5px;
+        }
         .icon-btn[aria-disabled="true"] {
           opacity: 0.45;
           pointer-events: none;
           cursor: default;
-        }
-        .viewer-zoom-readout {
-          appearance: none;
-          border: 1px solid var(--pt-border);
-          background: var(--pt-bg);
-          color: var(--pt-text);
-          border-radius: 8px;
-          height: 36px;
-          min-width: 54px;
-          padding: 0 8px;
-          font-size: 11.5px;
-          font-weight: 600;
-          font-variant-numeric: tabular-nums;
-          cursor: pointer;
-        }
-        .viewer-zoom-readout:hover {
-          border-color: var(--pt-primary);
         }
 
         /* Live Settings Gear & Drawer */
@@ -3988,6 +4578,7 @@ class PaperTrailElement extends HTMLElement {
               </div>
             </div>
 
+            <p class="sr-only-status" role="status" data-role="loading-status"></p>
             <div class="cabinet-body" data-role="cabinet-body"></div>
           </div>
 
@@ -4576,6 +5167,7 @@ class PaperTrailElement extends HTMLElement {
     const statusActiveBtn = this.shadowRoot.querySelector('[data-role="status-active"]');
     const statusArchivedBtn = this.shadowRoot.querySelector('[data-role="status-archived"]');
 
+    const awaitingHydration = this._isAwaitingInitialHydration();
     const activeCount = this._purchases.filter((p) => p.status !== "archived").length;
     const archivedCount = this._purchases.filter((p) => p.status === "archived").length;
     const lookaheadDays = this._getEffectiveExpiringSoonDays();
@@ -4584,10 +5176,10 @@ class PaperTrailElement extends HTMLElement {
       titleEl.textContent = String(this._config.title ?? DEFAULT_CONFIG.title);
     }
     if (subtitleEl) {
-      const parts = [
-        `${activeCount} active ${activeCount === 1 ? "folder" : "folders"}`,
-      ];
-      if (archivedCount > 0) {
+      const parts = awaitingHydration
+        ? ["Loading cabinet…"]
+        : [`${activeCount} active ${activeCount === 1 ? "folder" : "folders"}`];
+      if (!awaitingHydration && archivedCount > 0) {
         parts.push(`${archivedCount} archived`);
       }
       parts.push(`${lookaheadDays}d alert window`);
@@ -4616,11 +5208,13 @@ class PaperTrailElement extends HTMLElement {
     }
     if (statusActiveBtn) {
       statusActiveBtn.dataset.active = String(this._statusView === "active");
-      statusActiveBtn.textContent = `Active (${activeCount})`;
+      statusActiveBtn.textContent = awaitingHydration ? "Active" : `Active (${activeCount})`;
     }
     if (statusArchivedBtn) {
       statusArchivedBtn.dataset.active = String(this._statusView === "archived");
-      statusArchivedBtn.textContent = `Archived (${archivedCount})`;
+      statusArchivedBtn.textContent = awaitingHydration
+        ? "Archived"
+        : `Archived (${archivedCount})`;
     }
 
     this._renderAttentionStrip(lookaheadDays);
@@ -4686,10 +5280,32 @@ class PaperTrailElement extends HTMLElement {
 
     const expiring = this._collectExpiringDeadlines(lookaheadDays);
     if (expiring.length === 0) {
-      strip.dataset.visible = "false";
-      strip.replaceChildren();
+      if (strip.dataset.visible !== "false" || strip.childElementCount > 0) {
+        strip.dataset.visible = "false";
+        strip.replaceChildren();
+      }
+      this._lastRenderedAttentionSig = "";
       return;
     }
+
+    const nextAttentionSig = JSON.stringify(
+      expiring.map((item) => [
+        item.purchase?.id || "",
+        item.purchase?.name || "",
+        item.attachment?.id || "",
+        item.tone,
+        item.dateTypeLabel,
+        item.daysUntil,
+      ])
+    );
+    if (
+      strip.dataset.visible === "true" &&
+      this._lastRenderedAttentionSig === nextAttentionSig &&
+      strip.childElementCount === expiring.length
+    ) {
+      return;
+    }
+    this._lastRenderedAttentionSig = nextAttentionSig;
 
     strip.dataset.visible = "true";
     const chipNodes = expiring.map((item) => {
@@ -4762,9 +5378,120 @@ class PaperTrailElement extends HTMLElement {
     return best;
   }
 
+  _computeDrawersRenderSignature(sortedGroups, effectiveGrouping) {
+    return JSON.stringify([
+      "mode:drawers",
+      todayIsoDate(),
+      effectiveGrouping,
+      this._currency || "USD",
+      this._hass?.locale?.language || "",
+      sortedGroups.map((grp) => [
+        grp.key,
+        grp.title,
+        this._collapsedGroups.has(grp.key),
+        grp.items.map((p) => [
+          p.id || "",
+          p.name || "",
+          p.price ?? "",
+          p.retailer || "",
+          p.model_number || "",
+          p.serial_number || "",
+          p.category || "",
+          p.area_id || "",
+          p.purchase_date || "",
+          p.status || "",
+          p.warranty_provider || "",
+          p.warranty_expiration_date || "",
+          Array.isArray(p.attachments)
+            ? p.attachments.map((a) => [
+                a?.id || "",
+                a?.date_type || "",
+                a?.expiration_date || "",
+              ])
+            : [],
+        ]),
+      ]),
+    ]);
+  }
+
+  _buildSkeletonDrawerNodes() {
+    const specs = [
+      {
+        titleWidth: "11ch",
+        cards: [
+          { nameWidth: "72%", subWidth: "56%", hasPrice: true },
+          { nameWidth: "64%", subWidth: "48%", hasPrice: true },
+        ],
+      },
+      {
+        titleWidth: "9ch",
+        cards: [{ nameWidth: "68%", subWidth: "52%", hasPrice: false }],
+      },
+    ];
+
+    return specs.map((drawerSpec) => {
+      const section = createEl("section", "cabinet-drawer");
+      section.dataset.role = "skeleton-drawer";
+
+      const headerRow = createEl("div", "cabinet-drawer-header");
+      const left = createEl("div", "drawer-label-group");
+      const titleSpan = createEl("span", "drawer-group-title", "Loading");
+      titleSpan.style.setProperty("--sk-width", drawerSpec.titleWidth);
+      left.append(
+        createEl("span", "drawer-handle"),
+        titleSpan,
+        createEl("span", "drawer-count-badge", String(drawerSpec.cards.length))
+      );
+      headerRow.append(left, createEl("span", "drawer-chevron", "\u25BE"));
+
+      const grid = createEl("div", "folder-grid");
+      for (const cardSpec of drawerSpec.cards) {
+        const card = createEl("article", "folder-card");
+        const titleRow = createEl("div", "folder-title-row");
+        const nameEl = createEl("div", "folder-name", "Purchase folder");
+        nameEl.style.setProperty("--sk-width", cardSpec.nameWidth);
+        titleRow.appendChild(nameEl);
+        if (cardSpec.hasPrice) {
+          titleRow.appendChild(createEl("span", "folder-price", "$000"));
+        }
+        const subEl = createEl("div", "folder-sub", "Retailer · Model");
+        subEl.style.setProperty("--sk-sub-width", cardSpec.subWidth);
+        const badges = createEl("div", "folder-badges");
+        badges.append(
+          createEl("span", "mini-badge", "0000-00-00"),
+          createEl("span", "mini-badge", "0 files")
+        );
+        card.append(titleRow, subEl, badges);
+        grid.appendChild(card);
+      }
+
+      section.append(headerRow, grid);
+      return section;
+    });
+  }
+
   _renderDrawersOnly() {
     const body = this.shadowRoot?.querySelector('[data-role="cabinet-body"]');
     if (!body) return;
+
+    if (this._isAwaitingInitialHydration()) {
+      body.classList.add("is-skeleton");
+      body.setAttribute("aria-busy", "true");
+      body.setAttribute("aria-hidden", "true");
+      body.inert = true;
+      if (this._lastRenderedDrawersSig !== "mode:skeleton" || body.childElementCount === 0) {
+        this._lastRenderedDrawersSig = "mode:skeleton";
+        body.replaceChildren(...this._buildSkeletonDrawerNodes());
+      }
+      return;
+    }
+
+    if (body.classList.contains("is-skeleton") || body.hasAttribute("aria-busy")) {
+      body.classList.remove("is-skeleton");
+      body.removeAttribute("aria-busy");
+      body.removeAttribute("aria-hidden");
+      body.inert = false;
+    }
 
     const effectiveGrouping = this._getEffectiveGrouping();
     const queryLower = String(this._searchQuery || "").trim().toLowerCase();
@@ -4779,7 +5506,17 @@ class PaperTrailElement extends HTMLElement {
     });
 
     if (visiblePurchases.length === 0) {
-      body.replaceChildren(this._buildEmptyStateNode(queryLower));
+      const emptySig = JSON.stringify([
+        "mode:empty",
+        queryLower,
+        this._statusView,
+        effectiveGrouping,
+        this._isWriteLockedForCurrentUser(),
+      ]);
+      if (this._lastRenderedDrawersSig !== emptySig || body.childElementCount === 0) {
+        this._lastRenderedDrawersSig = emptySig;
+        body.replaceChildren(this._buildEmptyStateNode(queryLower));
+      }
       return;
     }
 
@@ -4814,8 +5551,21 @@ class PaperTrailElement extends HTMLElement {
       return a.title.localeCompare(b.title);
     });
 
+    const nextDrawersSig = this._computeDrawersRenderSignature(
+      sortedGroups,
+      effectiveGrouping
+    );
+    if (this._lastRenderedDrawersSig === nextDrawersSig && body.childElementCount > 0) {
+      return;
+    }
+
+    const prevScrollTop = body.scrollTop;
+    this._lastRenderedDrawersSig = nextDrawersSig;
     const drawerNodes = sortedGroups.map((grp) => this._buildDrawerNode(grp));
     body.replaceChildren(...drawerNodes);
+    if (prevScrollTop > 0) {
+      body.scrollTop = prevScrollTop;
+    }
   }
 
   _buildEmptyStateNode(queryLower) {
@@ -5117,7 +5867,9 @@ class PaperTrailElement extends HTMLElement {
     headerStart.appendChild(closeBtn);
 
     const headerMain = createEl("div", "modal-header-main");
-    headerMain.appendChild(createEl("div", "modal-title", purchase.name));
+    const detailTitleEl = createEl("div", "modal-title", purchase.name);
+    detailTitleEl.title = purchase.name || "";
+    headerMain.appendChild(detailTitleEl);
 
     const headerPills = createEl("div", "detail-header-pills");
     const areaName = this._resolveAreaName(purchase.area_id);
@@ -6065,52 +6817,83 @@ class PaperTrailElement extends HTMLElement {
   }
 
   async _refreshViewerSignedUrl({ forceRender = true } = {}) {
-    if (
-      !this._viewerOpen ||
-      !this._viewerPurchaseId ||
-      !this._viewerAttachment?.id ||
-      typeof this._hass?.callWS !== "function"
-    ) {
+    if (!this._viewerOpen || !this._viewerPurchaseId || !this._viewerAttachment?.id) {
       return;
     }
+    const targetPurchaseId = this._viewerPurchaseId;
+    const targetAttachmentId = this._viewerAttachment.id;
+    const isPdf = this._viewerAttachment?.mime_type === "application/pdf";
+    const hasRequiredUrl = () =>
+      isPdf
+        ? Boolean(this._viewerSignedDownloadUrl || this._viewerSignedUrl)
+        : Boolean(this._viewerSignedUrl);
+
+    if (!this._hass || typeof this._hass.callWS !== "function") {
+      if ((this._backendHydrated || this._backendSettled) && !hasRequiredUrl()) {
+        this._viewerImgLoaded = false;
+        this._viewerImgError = true;
+        this._renderViewerModal();
+      }
+      return;
+    }
+
     try {
-      const isPdf = this._viewerAttachment?.mime_type === "application/pdf";
       const res = await this._hass.callWS({
         type: "paper_trail/sign_file_url",
-        purchase_id: this._viewerPurchaseId,
-        attachment_id: this._viewerAttachment.id,
+        purchase_id: targetPurchaseId,
+        attachment_id: targetAttachmentId,
         download: isPdf,
       });
+      if (
+        !this._viewerOpen ||
+        this._viewerPurchaseId !== targetPurchaseId ||
+        this._viewerAttachment?.id !== targetAttachmentId
+      ) {
+        return;
+      }
       const rawInlineUrl = res?.signed_url || res?.url || "";
       const rawDownloadUrl = res?.download_url || res?.signed_download_url || res?.url || "";
-      if ((rawInlineUrl || rawDownloadUrl) && this._viewerOpen) {
-        const hadUrl = isPdf
-          ? Boolean(this._viewerSignedDownloadUrl)
-          : Boolean(this._viewerSignedUrl);
+      if (rawInlineUrl || rawDownloadUrl) {
+        const hadUrl = hasRequiredUrl();
         if (rawInlineUrl) {
           this._viewerSignedUrl = resolveBackendPath(rawInlineUrl, this._hass);
         }
         if (rawDownloadUrl) {
           this._viewerSignedDownloadUrl = resolveBackendPath(rawDownloadUrl, this._hass);
         }
-        if (forceRender || !hadUrl) {
-          if (forceRender) {
+        if (hasRequiredUrl()) {
+          if (forceRender || !hadUrl) {
             this._viewerImgLoaded = false;
             this._viewerImgError = false;
+            this._renderViewerModal();
+          } else {
+            const dlLink = this.shadowRoot?.querySelector('[data-role="viewer-download-link"]');
+            const nextDlHref = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
+            if (dlLink && nextDlHref) {
+              dlLink.href = nextDlHref;
+              dlLink.removeAttribute("aria-disabled");
+              dlLink.removeAttribute("tabindex");
+            }
           }
-          this._renderViewerModal();
-        } else {
-          const dlLink = this.shadowRoot?.querySelector('[data-role="viewer-download-link"]');
-          const nextDlHref = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
-          if (dlLink && nextDlHref) {
-            dlLink.href = nextDlHref;
-            dlLink.removeAttribute("aria-disabled");
-            dlLink.removeAttribute("tabindex");
-          }
+          return;
         }
       }
+      if (!hasRequiredUrl() || (forceRender && !this._viewerImgLoaded)) {
+        this._viewerImgLoaded = false;
+        this._viewerImgError = true;
+        this._renderViewerModal();
+      }
     } catch (_) {
-      // Keep existing signed_url fallback
+      if (
+        this._viewerOpen &&
+        this._viewerPurchaseId === targetPurchaseId &&
+        this._viewerAttachment?.id === targetAttachmentId &&
+        (!hasRequiredUrl() || (forceRender && !this._viewerImgLoaded))
+      ) {
+        this._viewerImgLoaded = false;
+        this._viewerImgError = true;
+        this._renderViewerModal();
+      }
     }
   }
 
@@ -6393,10 +7176,12 @@ class PaperTrailElement extends HTMLElement {
     headerStart.appendChild(closeBtn);
 
     const headerMain = createEl("div", "modal-header-main");
-    headerMain.appendChild(createEl("div", "modal-title", displayName));
-    header.append(headerStart, headerMain);
+    const viewerTitleEl = createEl("div", "modal-title", displayName);
+    viewerTitleEl.title = displayName;
+    headerMain.appendChild(viewerTitleEl);
 
     if (isPdf) {
+      header.append(headerStart, headerMain);
       const pdfBody = createEl("div", "modal-body viewer-pdf-body");
       const pdfIconTile = createEl("div", "viewer-pdf-icon");
       pdfIconTile.appendChild(createMdiIcon("mdi:file-pdf-box", 34));
@@ -6422,8 +7207,21 @@ class PaperTrailElement extends HTMLElement {
         dlLink.title = `Download ${displayName}`;
         dlLink.appendChild(createMdiIcon("mdi:download", 24));
         pdfBody.append(pdfIconTile, pdfMeta, dlLink);
+      } else if (this._viewerImgError) {
+        const pdfError = createEl("div", "viewer-error-icon");
+        pdfError.dataset.role = "viewer-error-icon";
+        pdfError.dataset.visible = "true";
+        pdfError.setAttribute("role", "alert");
+        pdfError.setAttribute("aria-label", "Document unavailable");
+        pdfError.title = "Document unavailable";
+        pdfError.append(
+          createMdiIcon("mdi:image-off-outline", 28),
+          createEl("span", "", "Document unavailable")
+        );
+        pdfBody.append(pdfIconTile, pdfMeta, pdfError);
       } else {
         const pdfSpinner = createEl("div", "viewer-spinner-glyph");
+        pdfSpinner.dataset.role = "viewer-spinner";
         pdfSpinner.setAttribute("role", "status");
         pdfSpinner.setAttribute("aria-label", "Loading download link");
         pdfSpinner.appendChild(createMdiIcon("mdi:loading", 26));
@@ -6436,9 +7234,117 @@ class PaperTrailElement extends HTMLElement {
       return;
     }
 
+    const headerPills = createEl("div", "detail-header-pills");
+    const docTypePill = createEl(
+      "span",
+      "area-sub-pill",
+      DOC_TYPE_LABELS[att.doc_type] || "Document"
+    );
+    const zoomReadout = createEl("span", "area-sub-pill", "100%");
+    zoomReadout.dataset.role = "viewer-zoom-readout";
+    zoomReadout.title = "Current zoom level";
+    headerPills.append(docTypePill, zoomReadout);
+    headerMain.appendChild(headerPills);
+
     const body = createEl("div", "modal-body viewer-body");
     const canvas = createEl("div", "viewer-canvas");
     canvas.dataset.role = "viewer-canvas";
+
+    const headerEnd = createEl("div", "modal-header-end");
+    const zoomOutBtn = createIconBtn({
+      icon: "mdi:magnify-minus-outline",
+      label: "Zoom out",
+      variant: "ghost",
+      size: "sm",
+      iconSize: 19,
+      haptic: "light",
+      role: "viewer-zoom-out",
+    });
+    zoomOutBtn.addEventListener("click", () => {
+      if (!this._viewerNatW) return;
+      this._viewerMode = "custom";
+      this._applyViewerScale(this._viewerScale / 1.35);
+    });
+
+    const zoomInBtn = createIconBtn({
+      icon: "mdi:magnify-plus-outline",
+      label: "Zoom in",
+      variant: "ghost",
+      size: "sm",
+      iconSize: 19,
+      haptic: "light",
+      role: "viewer-zoom-in",
+    });
+    zoomInBtn.addEventListener("click", () => {
+      if (!this._viewerNatW) return;
+      this._viewerMode = "custom";
+      this._applyViewerScale(this._viewerScale * 1.35);
+    });
+
+    const fitWidthBtn = createIconBtn({
+      icon: "mdi:arrow-expand-horizontal",
+      label: "Fit receipt width",
+      variant: "ghost",
+      size: "sm",
+      iconSize: 19,
+      haptic: "light",
+      role: "viewer-fit-width",
+    });
+    fitWidthBtn.addEventListener("click", () => {
+      if (!this._viewerNatW) return;
+      const scales = this._computeViewerFitScales(
+        canvas,
+        this._viewerNatW,
+        this._viewerNatH
+      );
+      this._viewerFitScale = scales.fitAllScale;
+      this._viewerFitWidthScale = scales.fitWidthScale;
+      this._viewerMode = "fit-width";
+      this._applyViewerScale(scales.fitWidthScale, { scrollToTop: true });
+    });
+
+    const fitPageBtn = createIconBtn({
+      icon: "mdi:fit-to-page-outline",
+      label: "Fit entire document",
+      variant: "ghost",
+      size: "sm",
+      iconSize: 19,
+      haptic: "light",
+      role: "viewer-fit-page",
+    });
+    fitPageBtn.addEventListener("click", () => {
+      if (!this._viewerNatW) return;
+      const scales = this._computeViewerFitScales(
+        canvas,
+        this._viewerNatW,
+        this._viewerNatH
+      );
+      this._viewerFitScale = scales.fitAllScale;
+      this._viewerFitWidthScale = scales.fitWidthScale;
+      this._viewerMode = "fit-all";
+      this._applyViewerScale(scales.fitAllScale, { scrollToTop: true });
+    });
+
+    const downloadHref = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
+    const dlLink = createEl("a", "icon-btn icon-btn-ghost");
+    dlLink.dataset.size = "sm";
+    dlLink.dataset.role = "viewer-download-link";
+    dlLink.setAttribute("download", displayName);
+    dlLink.target = "_blank";
+    dlLink.rel = "noopener noreferrer";
+    dlLink.dataset.haptic = "light";
+    dlLink.setAttribute("aria-label", `Download ${displayName}`);
+    dlLink.title = `Download ${displayName}`;
+    dlLink.appendChild(createMdiIcon("mdi:download", 19));
+    if (downloadHref) {
+      dlLink.href = downloadHref;
+    } else {
+      dlLink.setAttribute("aria-disabled", "true");
+      dlLink.tabIndex = -1;
+    }
+
+    headerEnd.append(zoomOutBtn, zoomInBtn, fitWidthBtn, fitPageBtn, dlLink);
+    header.append(headerStart, headerMain, headerEnd);
 
     const spinner = createEl("div", "viewer-spinner");
     spinner.dataset.role = "viewer-spinner";
@@ -6488,120 +7394,7 @@ class PaperTrailElement extends HTMLElement {
     }
     body.append(canvas, spinner, errorIcon);
 
-    const footer = createEl("div", "modal-footer");
-    const left = createEl("div", "attachment-actions");
-    const zoomOutBtn = createIconBtn({
-      icon: "mdi:magnify-minus-outline",
-      label: "Zoom out",
-      variant: "secondary",
-      size: "sm",
-      haptic: "light",
-      role: "viewer-zoom-out",
-    });
-    zoomOutBtn.addEventListener("click", () => {
-      if (!this._viewerNatW) return;
-      this._viewerMode = "custom";
-      this._applyViewerScale(this._viewerScale / 1.35);
-    });
-
-    const zoomReadout = createEl("button", "viewer-zoom-readout", "100%");
-    zoomReadout.type = "button";
-    zoomReadout.dataset.role = "viewer-zoom-readout";
-    zoomReadout.dataset.haptic = "light";
-    zoomReadout.setAttribute("aria-label", "Reset zoom to fit entire document");
-    zoomReadout.title = "Fit entire document";
-    zoomReadout.addEventListener("click", () => {
-      if (!this._viewerNatW) return;
-      const scales = this._computeViewerFitScales(
-        canvas,
-        this._viewerNatW,
-        this._viewerNatH
-      );
-      this._viewerFitScale = scales.fitAllScale;
-      this._viewerFitWidthScale = scales.fitWidthScale;
-      this._viewerMode = "fit-all";
-      this._applyViewerScale(scales.fitAllScale, { scrollToTop: true });
-    });
-
-    const zoomInBtn = createIconBtn({
-      icon: "mdi:magnify-plus-outline",
-      label: "Zoom in",
-      variant: "secondary",
-      size: "sm",
-      haptic: "light",
-      role: "viewer-zoom-in",
-    });
-    zoomInBtn.addEventListener("click", () => {
-      if (!this._viewerNatW) return;
-      this._viewerMode = "custom";
-      this._applyViewerScale(this._viewerScale * 1.35);
-    });
-
-    const fitWidthBtn = createIconBtn({
-      icon: "mdi:arrow-expand-horizontal",
-      label: "Fit receipt width",
-      variant: "secondary",
-      size: "sm",
-      haptic: "light",
-      role: "viewer-fit-width",
-    });
-    fitWidthBtn.addEventListener("click", () => {
-      if (!this._viewerNatW) return;
-      const scales = this._computeViewerFitScales(
-        canvas,
-        this._viewerNatW,
-        this._viewerNatH
-      );
-      this._viewerFitScale = scales.fitAllScale;
-      this._viewerFitWidthScale = scales.fitWidthScale;
-      this._viewerMode = "fit-width";
-      this._applyViewerScale(scales.fitWidthScale, { scrollToTop: true });
-    });
-
-    const fitPageBtn = createIconBtn({
-      icon: "mdi:fit-to-page-outline",
-      label: "Fit entire document",
-      variant: "secondary",
-      size: "sm",
-      haptic: "light",
-      role: "viewer-fit-page",
-    });
-    fitPageBtn.addEventListener("click", () => {
-      if (!this._viewerNatW) return;
-      const scales = this._computeViewerFitScales(
-        canvas,
-        this._viewerNatW,
-        this._viewerNatH
-      );
-      this._viewerFitScale = scales.fitAllScale;
-      this._viewerFitWidthScale = scales.fitWidthScale;
-      this._viewerMode = "fit-all";
-      this._applyViewerScale(scales.fitAllScale, { scrollToTop: true });
-    });
-
-    left.append(zoomOutBtn, zoomReadout, zoomInBtn, fitWidthBtn, fitPageBtn);
-
-    const right = createEl("div", "attachment-actions");
-    const downloadHref = this._viewerSignedDownloadUrl || this._viewerSignedUrl;
-    const dlLink = createEl("a", "icon-btn icon-btn-primary");
-    dlLink.dataset.role = "viewer-download-link";
-    dlLink.setAttribute("download", displayName);
-    dlLink.target = "_blank";
-    dlLink.rel = "noopener noreferrer";
-    dlLink.dataset.haptic = "light";
-    dlLink.setAttribute("aria-label", `Download ${displayName}`);
-    dlLink.title = `Download ${displayName}`;
-    dlLink.appendChild(createMdiIcon("mdi:download", 21));
-    if (downloadHref) {
-      dlLink.href = downloadHref;
-    } else {
-      dlLink.setAttribute("aria-disabled", "true");
-      dlLink.tabIndex = -1;
-    }
-    right.appendChild(dlLink);
-
-    footer.append(left, right);
-    sheet.append(header, body, footer);
+    sheet.append(header, body);
     layer.replaceChildren(sheet);
     this._openModalDialog(layer);
   }
@@ -6757,7 +7550,9 @@ class PaperTrailElement extends HTMLElement {
     headerStart.appendChild(closeBtn);
 
     const headerMain = createEl("div", "modal-header-main");
-    headerMain.appendChild(createEl("div", "modal-title", modalTitleText));
+    const purchaseTitleEl = createEl("div", "modal-title", modalTitleText);
+    purchaseTitleEl.title = modalTitleText;
+    headerMain.appendChild(purchaseTitleEl);
 
     const headerEnd = createEl("div", "modal-header-end");
     const saveLabel = this._purchaseFormSaving
